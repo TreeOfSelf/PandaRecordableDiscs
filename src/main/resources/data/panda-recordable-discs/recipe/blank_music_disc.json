@@ -1,0 +1,13 @@
+{
+	"type": "minecraft:crafting_shapeless",
+	"category": "misc",
+	"ingredients": [
+		"minecraft:black_dye",
+		"minecraft:iron_ingot",
+		"minecraft:redstone"
+	],
+	"result": {
+		"id": "panda-recordable-discs:music_disc",
+		"count": 1
+	}
+}

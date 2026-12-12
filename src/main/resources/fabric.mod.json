@@ -1,0 +1,35 @@
+{
+	"schemaVersion": 1,
+	"id": "panda-recordable-discs",
+	"version": "${version}",
+	"name": "Panda Recordable Discs",
+	"description": "Record the sounds around you (note blocks, mobs, explosions, and Simple Voice Chat voices) onto a blank music disc, then play it in any jukebox. Fully server-side.",
+	"authors": [
+		"TreeOfSelf"
+	],
+	"contact": {
+		"sources": "https://github.com/TreeOfSelf/PandaRecordableDiscs"
+	},
+	"license": "CC0-1.0",
+	"environment": "*",
+	"entrypoints": {
+		"main": [
+			"me.TreeOfSelf.PandaRecordableDiscs.PandaRecordableDiscs"
+		],
+		"voicechat": [
+			"me.TreeOfSelf.PandaRecordableDiscs.voice.VoicePlugin"
+		]
+	},
+	"mixins": [
+		"panda-recordable-discs.mixins.json"
+	],
+	"depends": {
+		"fabricloader": ">=0.18.6",
+		"minecraft": ">=26.3",
+		"java": ">=25",
+		"fabric-api": "*"
+	},
+	"suggests": {
+		"voicechat": "*"
+	}
+}
