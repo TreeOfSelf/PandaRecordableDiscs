@@ -189,6 +189,7 @@ public class Recorder {
         if (SESSIONS.isEmpty()) {
             return;
         }
+        LoopSounds.tick(server, SESSIONS.values());
         int tick = server.getTickCount();
         int maxTicks = DiscConfig.config.maxRecordingSeconds * 20;
         for (Session session : new ArrayList<>(SESSIONS.values())) {

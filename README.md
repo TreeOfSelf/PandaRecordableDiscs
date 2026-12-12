@@ -32,9 +32,12 @@ the vanilla client does, as if a player stood where the recorder is:
 - Rain (the same rain sounds a client plays around itself)
 - Thunder and lightning impact
 - Totem pops, firework blasts and twinkles, evoker fangs, zombie villagers being cured, armor stand hits
-- Tools and armor breaking, item and experience pickups, blazes burning
+- Tools and armor breaking, item and experience pickups, blazes burning, sniffers digging
+- Looping sounds: bees buzzing, minecarts rolling, the guardian beam. The server can only send one-shot sounds, so
+  these restart each time their sound file would end, at the volume and pitch the client would use
 
-Cave and biome ambience and music are not recorded, nor are looping entity sounds (bees buzzing, minecarts rolling).
+The rule: anything a real thing in the world makes, that everyone nearby hears, is recorded. Sounds with no source in
+the world are not: cave and biome ambience and music, and personal sounds like elytra wind.
 
 ## Simple Voice Chat (optional)
 

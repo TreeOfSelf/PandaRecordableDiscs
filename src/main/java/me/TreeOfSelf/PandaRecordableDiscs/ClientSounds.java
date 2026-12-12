@@ -13,6 +13,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.EntityEvent;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.animal.sniffer.Sniffer;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.monster.Blaze;
 import net.minecraft.world.entity.monster.zombie.ZombieVillager;
@@ -157,6 +158,8 @@ public class ClientSounds {
         } else if (event == 16 && entity instanceof ZombieVillager && !entity.isSilent()) {
             Recorder.captureLocalSound(level, entity.getX(), entity.getEyeY(), entity.getZ(), SoundEvents.ZOMBIE_VILLAGER_CURE,
                 1.0F + random.nextFloat(), random.nextFloat() * 0.7F + 0.3F, range, 0);
+        } else if (event == 63 && entity instanceof Sniffer && !entity.isSilent()) {
+            Recorder.captureLocalSound(level, entity.getX(), entity.getY(), entity.getZ(), SoundEvents.SNIFFER_DIGGING, 1.0F, 1.0F, range, 0);
         } else if (event == 32 && entity instanceof ArmorStand) {
             Recorder.captureLocalSound(level, entity.getX(), entity.getY(), entity.getZ(), SoundEvents.ARMOR_STAND_HIT, 0.3F, 1.0F, range, 0);
         }
