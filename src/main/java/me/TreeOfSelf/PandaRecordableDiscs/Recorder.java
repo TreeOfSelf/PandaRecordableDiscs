@@ -65,13 +65,21 @@ public class Recorder {
         }
 
         boolean inRange(ServerLevel level, double x, double y, double z) {
-            ServerPlayer p = player;
-            if (p.level() != level) {
-                return false;
-            }
-            double range = DiscConfig.config.recordRange;
-            return p.distanceToSqr(x, y, z) <= range * range;
+            return inRange(level, x, y, z, DiscConfig.config.recordRange);
         }
+
+        boolean inRange(ServerLevel level, double x, double y, double z, double range) {
+            ServerPlayer p = player;
+            return p.level() == level && p.distanceToSqr(x, y, z) <= range * range;
+        }
+
+        public ServerPlayer player() {
+            return player;
+        }
+
+        // ClientSounds state: the client's rain sound timer and its random for block ambience
+        public int rainSoundTime;
+        public final net.minecraft.util.RandomSource ambienceRandom = net.minecraft.util.RandomSource.create();
     }
 
     public static void start(MinecraftServer minecraftServer) {
@@ -112,7 +120,11 @@ public class Recorder {
         synchronized (session) {
             voices = new ArrayList<>(session.voices.values());
         }
-        Recording recording = new Recording(session.id, session.playerName, lengthTicks, session.sounds, voices);
+        // Delayed sounds (firework twinkles) were added out of order; drop any planned past the end
+        List<Recording.Sound> sounds = new ArrayList<>(session.sounds);
+        sounds.removeIf(sound -> sound.tick() > lengthTicks);
+        sounds.sort(java.util.Comparator.comparingInt(Recording.Sound::tick));
+        Recording recording = new Recording(session.id, session.playerName, lengthTicks, sounds, voices);
         ServerPlayer player = session.player;
         boolean online = server.getPlayerList().getPlayer(session.playerId) == player && !player.isRemoved();
         ItemStack disc = online ? findDisc(player, session.id) : null;
@@ -129,7 +141,7 @@ public class Recorder {
         }
         RecordingStore.save(recording);
         PandaRecordableDiscs.LOGGER.info("{} recorded disc {}: {}, {} sounds, {} voice frames from {} speakers", session.playerName,
-            session.id, DiscItem.formatLength(lengthTicks), session.sounds.size(), session.voiceFrames, voices.size());
+            session.id, DiscItem.formatLength(lengthTicks), sounds.size(), session.voiceFrames, voices.size());
         if (disc != null) {
             DiscItem.setRecorded(disc, session.id, session.playerName, lengthTicks);
         } else if (online) {
@@ -189,6 +201,7 @@ public class Recorder {
                 stop(session);
                 continue;
             }
+            ClientSounds.tick(session, current);
             if ((tick - session.startTick) % 20 == 0) {
                 current.sendOverlayMessage(Component.literal("Recording " + DiscItem.formatLength(tick - session.startTick)).withStyle(ChatFormatting.RED));
                 if (DiscConfig.config.notifyNearby) {
@@ -213,19 +226,50 @@ public class Recorder {
 
     public static void captureSound(ServerLevel level, double x, double y, double z, Holder<SoundEvent> sound, float volume,
                                     float pitch, long seed) {
+        captureSound(level, x, y, z, sound, volume, pitch, seed, DiscConfig.config.recordRange, 0);
+    }
+
+    /**
+     * @param range       how far from the recorder the sound is still captured
+     * @param delayTicks  the client plays it this many ticks later (firework twinkles)
+     */
+    public static void captureSound(ServerLevel level, double x, double y, double z, Holder<SoundEvent> sound, float volume,
+                                    float pitch, long seed, double range, int delayTicks) {
         if (SESSIONS.isEmpty()) {
             return;
         }
         SoundEvent event = sound.value();
         String id = sound.unwrapKey().map(key -> key.identifier().toString()).orElse(event.location().toString());
-        float range = event.fixedRange().orElse(Float.NaN);
+        float fixedRange = event.fixedRange().orElse(Float.NaN);
+        Session only = ClientSounds.listener;
         for (Session session : SESSIONS.values()) {
-            if (session.sounds.size() < MAX_SOUNDS && session.inRange(level, x, y, z)) {
+            if (only != null && session != only) {
+                continue;
+            }
+            if (session.sounds.size() < MAX_SOUNDS && session.inRange(level, x, y, z, range)) {
                 Vec3 at = session.player.position();
-                session.sounds.add(new Recording.Sound(level.getServer().getTickCount() - session.startTick, Recording.KIND_SOUND, id, range,
-                    (float) (x - at.x), (float) (y - at.y), (float) (z - at.z), volume, pitch, seed, 0, 0));
+                session.sounds.add(new Recording.Sound(level.getServer().getTickCount() - session.startTick + delayTicks, Recording.KIND_SOUND,
+                    id, fixedRange, (float) (x - at.x), (float) (y - at.y), (float) (z - at.z), volume, pitch, seed, 0, 0));
             }
         }
+    }
+
+    /**
+     * A sound only clients make (see ClientSounds), captured like the client would play it.
+     */
+    public static void captureLocalSound(ServerLevel level, double x, double y, double z, SoundEvent sound, float volume, float pitch,
+                                         double range, int delayTicks) {
+        captureSound(level, x, y, z, BuiltInRegistries.SOUND_EVENT.wrapAsHolder(sound), volume, pitch, level.getRandom().nextLong(), range,
+            delayTicks);
+    }
+
+    // Loud sounds (thunder, fireworks) are heard from far away: capture them as far as they carry
+    public static double audibleRange(SoundEvent sound, float volume) {
+        return Math.max(DiscConfig.config.recordRange, sound.getRange(volume));
+    }
+
+    public static Iterable<Session> sessions() {
+        return SESSIONS.values();
     }
 
     public static void captureLevelEvent(ServerLevel level, int type, BlockPos pos, int data) {

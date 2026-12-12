@@ -22,8 +22,19 @@ after the maximum length.
 ## What gets recorded
 
 Every sound the server sends: block sounds (note blocks, doors, breaking and placing), entity sounds (mobs, players,
-footsteps of other players), explosions and sound-only world events. Sounds the client makes by itself (ambience,
-rain, music, item pickup) are never sent by the server, so they are not recorded.
+footsteps of other players), explosions and sound-only world events.
+
+Some sounds are never sent by the server because each client makes them itself. The recorder recreates those the way
+the vanilla client does, as if a player stood where the recorder is:
+
+- Block and fluid ambience: furnaces, smokers, fire, campfires, lava pops, flowing water, nether portals, candles,
+  leaves, sand and the rest of vanilla's random block sounds
+- Rain (the same rain sounds a client plays around itself)
+- Thunder and lightning impact
+- Totem pops, firework blasts and twinkles, evoker fangs, zombie villagers being cured, armor stand hits
+- Tools and armor breaking, item and experience pickups, blazes burning
+
+Cave and biome ambience and music are not recorded, nor are looping entity sounds (bees buzzing, minecarts rolling).
 
 ## Simple Voice Chat (optional)
 

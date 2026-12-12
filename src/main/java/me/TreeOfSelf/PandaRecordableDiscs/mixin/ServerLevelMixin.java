@@ -1,5 +1,6 @@
 package me.TreeOfSelf.PandaRecordableDiscs.mixin;
 
+import me.TreeOfSelf.PandaRecordableDiscs.ClientSounds;
 import me.TreeOfSelf.PandaRecordableDiscs.Recorder;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
@@ -38,6 +39,11 @@ public class ServerLevelMixin {
     @Inject(method = "levelEvent", at = @At("HEAD"))
     private void pandaRecordableDiscs$levelEvent(Entity source, int type, BlockPos pos, int data, CallbackInfo ci) {
         Recorder.captureLevelEvent((ServerLevel) (Object) this, type, pos, data);
+    }
+
+    @Inject(method = "broadcastEntityEvent", at = @At("HEAD"))
+    private void pandaRecordableDiscs$entityEvent(Entity entity, byte event, CallbackInfo ci) {
+        ClientSounds.entityEvent((ServerLevel) (Object) this, entity, event);
     }
 
     // The explosion sound rides in the explode packet; the client plays it at volume 4 with a random lower pitch
