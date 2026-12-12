@@ -108,6 +108,8 @@ public class Recorder {
         Session session = new Session(id, player, player.level().getServer().getTickCount());
         DiscItem.setRecording(stack, id);
         SESSIONS.put(id, session);
+        // Loops already running would only be heard by this recording from their next restart
+        LoopSounds.restartAll();
         player.sendOverlayMessage(Component.literal("Recording started").withStyle(ChatFormatting.RED));
     }
 
@@ -262,6 +264,37 @@ public class Recorder {
                                          double range, int delayTicks) {
         captureSound(level, x, y, z, BuiltInRegistries.SOUND_EVENT.wrapAsHolder(sound), volume, pitch, level.getRandom().nextLong(), range,
             delayTicks);
+    }
+
+    /**
+     * A looping sound (re)starting: key tells loops apart, lengthTicks is how long its sound file plays.
+     */
+    public static void captureLoop(ServerLevel level, double x, double y, double z, SoundEvent sound, float volume, float pitch, int key,
+                                   int lengthTicks) {
+        String id = BuiltInRegistries.SOUND_EVENT.wrapAsHolder(sound).unwrapKey().map(k -> k.identifier().toString())
+            .orElse(sound.location().toString());
+        for (Session session : SESSIONS.values()) {
+            if (session.sounds.size() < MAX_SOUNDS && session.inRange(level, x, y, z)) {
+                Vec3 at = session.player.position();
+                session.sounds.add(new Recording.Sound(level.getServer().getTickCount() - session.startTick, Recording.KIND_LOOP, id, Float.NaN,
+                    (float) (x - at.x), (float) (y - at.y), (float) (z - at.z), volume, pitch, level.getRandom().nextLong(), key, lengthTicks));
+            }
+        }
+    }
+
+    /**
+     * A looping sound cut off before its file ended. Goes to every recording in the level: one that never heard the
+     * loop start just ignores it on playback.
+     */
+    public static void captureLoopStop(ServerLevel level, SoundEvent sound, int key) {
+        String id = BuiltInRegistries.SOUND_EVENT.wrapAsHolder(sound).unwrapKey().map(k -> k.identifier().toString())
+            .orElse(sound.location().toString());
+        for (Session session : SESSIONS.values()) {
+            if (session.sounds.size() < MAX_SOUNDS && session.player.level() == level) {
+                session.sounds.add(new Recording.Sound(level.getServer().getTickCount() - session.startTick, Recording.KIND_LOOP_STOP, id,
+                    Float.NaN, 0, 0, 0, 0, 0, 0, key, 0));
+            }
+        }
     }
 
     // Loud sounds (thunder, fireworks) are heard from far away: capture them as far as they carry

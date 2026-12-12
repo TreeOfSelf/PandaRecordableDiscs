@@ -34,7 +34,8 @@ the vanilla client does, as if a player stood where the recorder is:
 - Totem pops, firework blasts and twinkles, evoker fangs, zombie villagers being cured, armor stand hits
 - Tools and armor breaking, item and experience pickups, blazes burning, sniffers digging
 - Looping sounds: bees buzzing, minecarts rolling, the guardian beam. The server can only send one-shot sounds, so
-  these restart each time their sound file would end, at the volume and pitch the client would use
+  these restart each time their sound file would end, at the volume and pitch the client would use. When the source
+  stops (a minecart hits a wall, a bee lands), playback cuts the sound off at the same moment
 
 The rule: anything a real thing in the world makes, that everyone nearby hears, is recorded. Sounds with no source in
 the world are not: cave and biome ambience and music, and personal sounds like elytra wind.

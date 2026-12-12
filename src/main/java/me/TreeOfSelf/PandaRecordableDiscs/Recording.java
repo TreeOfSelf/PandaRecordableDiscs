@@ -21,11 +21,19 @@ import java.util.zip.GZIPOutputStream;
  */
 public class Recording {
     private static final int MAGIC = 0x50524443; // PRDC
-    private static final int VERSION = 1;
+    private static final int VERSION = 2;
 
     public static final byte KIND_SOUND = 0;
     public static final byte KIND_LEVEL_EVENT = 1;
+    // A looping sound (bee, minecart, guardian beam) starting: levelEvent holds the loop's key, levelEventData how
+    // many ticks the sound file lasts at that pitch
+    public static final byte KIND_LOOP = 2;
+    // That loop being cut off early: id is its sound, levelEvent its key
+    public static final byte KIND_LOOP_STOP = 3;
 
+    /**
+     * One recorded event. For KIND_LEVEL_EVENT only the offset, levelEvent and levelEventData are used.
+     */
     public record Sound(int tick, byte kind, String id, float fixedRange, float dx, float dy, float dz, float volume, float pitch,
                         long seed, int levelEvent, int levelEventData) {
     }
@@ -80,13 +88,17 @@ public class Recording {
                 out.writeFloat(s.dx());
                 out.writeFloat(s.dy());
                 out.writeFloat(s.dz());
-                if (s.kind() == KIND_SOUND) {
+                if (s.kind() == KIND_SOUND || s.kind() == KIND_LOOP) {
                     out.writeUTF(s.id());
                     out.writeFloat(s.fixedRange());
                     out.writeFloat(s.volume());
                     out.writeFloat(s.pitch());
                     out.writeLong(s.seed());
-                } else {
+                }
+                if (s.kind() == KIND_LOOP_STOP) {
+                    out.writeUTF(s.id());
+                }
+                if (s.kind() != KIND_SOUND) {
                     out.writeInt(s.levelEvent());
                     out.writeInt(s.levelEventData());
                 }
@@ -109,7 +121,9 @@ public class Recording {
 
     private static DataInputStream open(Path file) throws IOException {
         DataInputStream in = new DataInputStream(new BufferedInputStream(new GZIPInputStream(Files.newInputStream(file))));
-        if (in.readInt() != MAGIC || in.readInt() != VERSION) {
+        // Version 1 files only differ by not having loops
+        int version;
+        if (in.readInt() != MAGIC || (version = in.readInt()) < 1 || version > VERSION) {
             in.close();
             throw new IOException("Not a recording: " + file);
         }
@@ -132,18 +146,25 @@ public class Recording {
                 int tick = in.readInt();
                 byte kind = in.readByte();
                 float dx = in.readFloat(), dy = in.readFloat(), dz = in.readFloat();
-                if (kind == KIND_SOUND) {
-                    String soundId = in.readUTF();
-                    float range = in.readFloat();
-                    float volume = in.readFloat();
-                    float pitch = in.readFloat();
-                    long seed = in.readLong();
-                    sounds.add(new Sound(tick, kind, soundId, range, dx, dy, dz, volume, pitch, seed, 0, 0));
-                } else {
-                    int type = in.readInt();
-                    int data = in.readInt();
-                    sounds.add(new Sound(tick, kind, null, Float.NaN, dx, dy, dz, 0, 0, 0, type, data));
+                String soundId = null;
+                float range = Float.NaN, volume = 0, pitch = 0;
+                long seed = 0;
+                int type = 0, data = 0;
+                if (kind == KIND_SOUND || kind == KIND_LOOP) {
+                    soundId = in.readUTF();
+                    range = in.readFloat();
+                    volume = in.readFloat();
+                    pitch = in.readFloat();
+                    seed = in.readLong();
                 }
+                if (kind == KIND_LOOP_STOP) {
+                    soundId = in.readUTF();
+                }
+                if (kind != KIND_SOUND) {
+                    type = in.readInt();
+                    data = in.readInt();
+                }
+                sounds.add(new Sound(tick, kind, soundId, range, dx, dy, dz, volume, pitch, seed, type, data));
             }
             int voiceCount = in.readInt();
             List<List<VoiceFrame>> voices = new ArrayList<>(voiceCount);

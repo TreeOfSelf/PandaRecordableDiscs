@@ -5,6 +5,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundStopSoundPacket;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
@@ -31,6 +32,25 @@ public class Playback {
     }
 
     private static final Map<Key, Playback> PLAYING = new HashMap<>();
+    // Players this close to a jukebox get the stop packets for its loops (loop sounds carry under 20 blocks, from
+    // up to recordRange blocks away)
+    private static final double STOP_RANGE = 64;
+
+    // A looping sound this playback started that has not ended yet. Playback restarts it itself whenever its sound file
+    // ends; a recorded restart only brings its newest volume and pitch
+    private static class Loop {
+        Recording.Sound sound;
+        int endTick;
+        // The recording restarted it since playback last did: without that, the loop ends with its sound file
+        boolean renewed;
+
+        Loop(Recording.Sound sound, int endTick) {
+            this.sound = sound;
+            this.endTick = endTick;
+        }
+    }
+
+    private final Map<Integer, Loop> loops = new HashMap<>();
 
     private final ServerLevel level;
     private final BlockPos pos;
@@ -84,6 +104,74 @@ public class Playback {
         if (voice != null) {
             voice.stop();
         }
+        // Forget this jukebox's loops first, so cutting them doesn't start them again
+        int tick = level.getServer().getTickCount();
+        java.util.Set<String> running = new java.util.HashSet<>();
+        for (Loop loop : loops.values()) {
+            if (tick < loop.endTick) {
+                running.add(loop.sound.id());
+            }
+        }
+        loops.clear();
+        running.forEach(id -> cut(id, tick));
+    }
+
+    private record Cut(ServerLevel level, String soundId) {
+    }
+
+    // Cuts asked for this tick, with the jukeboxes asking: done together at the end of the tick, one stop and one
+    // restart per sound however many loops of it ended
+    private static final Map<Cut, java.util.List<Vec3>> CUTS = new HashMap<>();
+
+    private void cut(String soundId, int tick) {
+        CUTS.computeIfAbsent(new Cut(level, soundId), k -> new ArrayList<>()).add(center);
+    }
+
+    /**
+     * Stops every disc-played copy of a sound for players near the jukeboxes that cut it (the stop packet can only
+     * pick a sound and a category, and discs play in the Jukebox/Note Blocks category), then starts again the loops
+     * of that sound that should still be playing at any jukebox nearby.
+     */
+    private static void processCuts(int tick) {
+        if (CUTS.isEmpty()) {
+            return;
+        }
+        for (Map.Entry<Cut, java.util.List<Vec3>> entry : CUTS.entrySet()) {
+            ServerLevel level = entry.getKey().level();
+            String soundId = entry.getKey().soundId();
+            Identifier id = Identifier.tryParse(soundId);
+            if (id == null) {
+                continue;
+            }
+            java.util.List<Vec3> centers = entry.getValue();
+            ClientboundStopSoundPacket packet = new ClientboundStopSoundPacket(id, SoundSource.RECORDS);
+            for (ServerPlayer player : level.players()) {
+                if (near(centers, player.position(), STOP_RANGE)) {
+                    player.connection.send(packet);
+                }
+            }
+            for (Playback other : PLAYING.values()) {
+                if (other.level != level || !near(centers, other.center, 2 * STOP_RANGE)) {
+                    continue;
+                }
+                for (Loop loop : other.loops.values()) {
+                    if (loop.sound.id().equals(soundId) && tick < loop.endTick) {
+                        other.sendSound(loop.sound);
+                        loop.endTick = tick + loop.sound.levelEventData();
+                    }
+                }
+            }
+        }
+        CUTS.clear();
+    }
+
+    private static boolean near(java.util.List<Vec3> centers, Vec3 pos, double range) {
+        for (Vec3 center : centers) {
+            if (center.distanceToSqr(pos) < range * range) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean stillInJukebox() {
@@ -104,17 +192,57 @@ public class Playback {
         }
         int elapsed = tick - startTick;
         while (next < recording.sounds.size() && recording.sounds.get(next).tick() <= elapsed) {
-            play(recording.sounds.get(next++));
+            play(recording.sounds.get(next++), tick);
         }
-        return next < recording.sounds.size() || elapsed * 50 < recording.lengthMs();
+        for (java.util.Iterator<Loop> it = loops.values().iterator(); it.hasNext(); ) {
+            Loop loop = it.next();
+            if (tick >= loop.endTick) {
+                if (loop.renewed) {
+                    loop.renewed = false;
+                    sendSound(loop.sound);
+                    loop.endTick = tick + loop.sound.levelEventData();
+                } else {
+                    it.remove();
+                }
+            }
+        }
+        if (next < recording.sounds.size() || elapsed * 50 < recording.lengthMs()) {
+            return true;
+        }
+        // The end of the disc cuts off loops still playing, like the end of the recording did
+        stop();
+        return false;
     }
 
-    private void play(Recording.Sound sound) {
+    private void play(Recording.Sound sound, int tick) {
         double x = center.x + sound.dx(), y = center.y + sound.dy(), z = center.z + sound.dz();
-        if (sound.kind() == Recording.KIND_LEVEL_EVENT) {
-            level.levelEvent(null, sound.levelEvent(), BlockPos.containing(x, y, z), sound.levelEventData());
-            return;
+        switch (sound.kind()) {
+            case Recording.KIND_LEVEL_EVENT -> level.levelEvent(null, sound.levelEvent(), BlockPos.containing(x, y, z), sound.levelEventData());
+            case Recording.KIND_LOOP -> {
+                Loop loop = loops.get(sound.levelEvent());
+                if (loop != null && tick < loop.endTick && loop.sound.id().equals(sound.id())) {
+                    loop.sound = sound;
+                    loop.renewed = true;
+                } else {
+                    loops.put(sound.levelEvent(), new Loop(sound, tick + sound.levelEventData()));
+                    // A cut of this sound at the end of the tick starts it anyway
+                    if (!CUTS.containsKey(new Cut(level, sound.id()))) {
+                        sendSound(sound);
+                    }
+                }
+            }
+            case Recording.KIND_LOOP_STOP -> {
+                Loop loop = loops.remove(sound.levelEvent());
+                if (loop != null && tick < loop.endTick) {
+                    cut(loop.sound.id(), tick);
+                }
+            }
+            default -> sendSound(sound);
         }
+    }
+
+    private void sendSound(Recording.Sound sound) {
+        double x = center.x + sound.dx(), y = center.y + sound.dy(), z = center.z + sound.dz();
         Identifier id = Identifier.tryParse(sound.id());
         if (id == null) {
             return;
@@ -126,19 +254,18 @@ public class Playback {
     }
 
     public static void tick(MinecraftServer server) {
-        if (PLAYING.isEmpty()) {
-            return;
-        }
         int tick = server.getTickCount();
         for (Map.Entry<Key, Playback> entry : new ArrayList<>(PLAYING.entrySet())) {
             if (!entry.getValue().tick(tick)) {
                 PLAYING.remove(entry.getKey(), entry.getValue());
             }
         }
+        processCuts(tick);
     }
 
     public static void stopAll() {
         PLAYING.values().forEach(Playback::stop);
         PLAYING.clear();
+        CUTS.clear();
     }
 }

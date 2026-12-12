@@ -15,16 +15,15 @@ import net.minecraft.world.entity.vehicle.minecart.NewMinecartBehavior;
 import net.minecraft.world.phys.AABB;
 
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 
 /**
- * Looping sounds the client attaches to an entity (bees buzzing, minecarts rolling, the guardian beam). The server
- * can only send one-shot sounds, so the loop is restarted every time its sound file would end, with the volume and
- * pitch the client would use at that moment (same formulas as the client's sound instances).
+ * Looping sounds the client attaches to an entity (bees buzzing, minecarts rolling, the guardian beam), with the
+ * volume and pitch formulas of the client's sound instances. The server can only send one-shot sounds, so a loop is
+ * recorded as starts (each lasting one play of its sound file) and stops. On playback a stop cuts the sound off.
+ * The guardian beam also restarts when its volume changes a lot, since a playing sound keeps its starting volume.
  */
 public class LoopSounds {
     // Shortest variant of each loop's sound file, in seconds: restarting after the shortest never leaves a gap
@@ -32,13 +31,22 @@ public class LoopSounds {
     private static final float BEE_SECONDS = 4.208F;
     private static final float BEE_ANGRY_SECONDS = 3.846F;
     private static final float GUARDIAN_SECONDS = 2.004F;
-    // Entities not seen for this long are forgotten
-    private static final int FORGET_TICKS = 100;
+    // A loop restarts when its volume has changed by this factor, but not more often than every MIN_RESTART_TICKS
+    private static final float VOLUME_STEP = 1.5F;
+    private static final int MIN_RESTART_TICKS = 10;
+    // A loop is only cut after being silent this long: bees hover and minecarts slow for a moment all the time, and a
+    // cut stops every disc copy of that sound nearby
+    private static final int QUIET_TICKS = 10;
 
     private static class State {
+        ServerLevel level;
+        int key;
         SoundEvent playing;
-        int nextTick;
+        float playingVolume;
+        int startTick;
+        int endTick;
         int lastSeen;
+        int quietTicks;
         // Minecart: the client's pitch ramp. Guardian: ticks into the current attack and its target
         float ramp;
         int attackTicks;
@@ -46,10 +54,14 @@ public class LoopSounds {
     }
 
     private static final Map<UUID, State> STATES = new HashMap<>();
+    private static boolean restartAll;
+
+    public static void restartAll() {
+        restartAll = true;
+    }
 
     public static void tick(MinecraftServer server, Iterable<Recorder.Session> sessions) {
         int tick = server.getTickCount();
-        Set<UUID> done = new HashSet<>();
         double range = DiscConfig.config.recordRange;
         for (Recorder.Session session : sessions) {
             ServerPlayer player = session.player();
@@ -58,18 +70,31 @@ public class LoopSounds {
             }
             for (Entity entity : level.getEntities((Entity) null, new AABB(player.blockPosition()).inflate(range),
                 e -> e instanceof Bee || e instanceof AbstractMinecart || e instanceof Guardian)) {
-                if (done.add(entity.getUUID())) {
-                    State state = STATES.computeIfAbsent(entity.getUUID(), k -> new State());
+                State state = STATES.computeIfAbsent(entity.getUUID(), k -> new State());
+                if (state.lastSeen != tick) {
                     state.lastSeen = tick;
+                    state.level = level;
+                    state.key = entity.getId();
                     update(level, entity, state, tick);
                 }
             }
         }
+        restartAll = false;
+        // Out of every recorder's range, gone or dead: its loop ends here
         for (Iterator<State> it = STATES.values().iterator(); it.hasNext(); ) {
-            if (tick - it.next().lastSeen > FORGET_TICKS) {
+            State state = it.next();
+            if (state.lastSeen != tick) {
+                stop(state, tick);
                 it.remove();
             }
         }
+    }
+
+    private static void stop(State state, int tick) {
+        if (state.playing != null && tick < state.endTick) {
+            Recorder.captureLoopStop(state.level, state.playing, state.key);
+        }
+        state.playing = null;
     }
 
     private static void update(ServerLevel level, Entity entity, State state, int tick) {
@@ -108,28 +133,33 @@ public class LoopSounds {
                 if (state.attackTicks < guardian.getAttackDuration()) {
                     state.attackTicks++;
                 }
-                // Use the beam's charge halfway through this stretch of sound, since each restart keeps one volume
-                float half = GUARDIAN_SECONDS * 10 / 0.95F;
-                float scale = Math.min(1.0F, (state.attackTicks + half) / guardian.getAttackDuration());
+                float scale = (float) state.attackTicks / guardian.getAttackDuration();
                 sound = SoundEvents.GUARDIAN_ATTACK;
                 seconds = GUARDIAN_SECONDS;
                 volume = scale * scale;
                 pitch = 0.7F + 0.5F * scale;
             }
         }
-        boolean audible = !entity.isSilent() && sound != null && volume >= 0.01F;
-        // The client's loop keeps running while it is quiet: only restart once it would have ended (or the sound
-        // changed, like a bee getting angry), and while quiet keep checking every tick
-        if (!audible) {
+        if (entity.isSilent() || sound == null || volume < 0.01F) {
+            if (++state.quietTicks >= QUIET_TICKS) {
+                stop(state, tick);
+            }
             return;
         }
-        if (sound != state.playing || tick >= state.nextTick) {
-            state.playing = sound;
+        state.quietTicks = 0;
+        // Only the guardian beam restarts to follow its volume (it swells as it charges): bees and minecarts pick up
+        // their new volume when the loop restarts by itself
+        boolean volumeChanged = entity instanceof Guardian && (volume > state.playingVolume * VOLUME_STEP || volume < state.playingVolume / VOLUME_STEP)
+            && tick - state.startTick >= MIN_RESTART_TICKS;
+        if (sound != state.playing || tick >= state.endTick || volumeChanged || restartAll) {
+            stop(state, tick);
             // The client clamps pitch to 0.5-2, and a lower pitch plays the file slower
-            float clamped = Mth.clamp(pitch, 0.5F, 2.0F);
-            state.nextTick = tick + Math.max(1, (int) Math.floor(seconds * 20 / clamped));
-            Recorder.captureLocalSound(level, entity.getX(), entity.getY(), entity.getZ(), sound, volume, pitch,
-                DiscConfig.config.recordRange, 0);
+            int length = Math.max(1, (int) Math.floor(seconds * 20 / Mth.clamp(pitch, 0.5F, 2.0F)));
+            state.playing = sound;
+            state.playingVolume = volume;
+            state.startTick = tick;
+            state.endTick = tick + length;
+            Recorder.captureLoop(level, entity.getX(), entity.getY(), entity.getZ(), sound, volume, pitch, state.key, length);
         }
     }
 }
