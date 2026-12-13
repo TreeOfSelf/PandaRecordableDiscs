@@ -62,5 +62,7 @@ While a recording runs, other players in range see "X is recording nearby" on th
 | `maxRecordingSeconds` | 600 | A recording stops by itself after this long |
 | `recordVoice` | true | Record Simple Voice Chat voices |
 | `notifyNearby` | true | Show "X is recording nearby" to other players in range |
+| `maxPlaybackSoundsPerPlayerTick` | 150 | Most disc sounds one player gets per tick from all jukeboxes together, so a wall of jukeboxes can't flood anyone off the server |
+| `maxVoicePlaybacksNearby` | 4 | Most discs with voices playing within 64 blocks of each other; more play without their voices |
 
 Recordings are stored in `world/panda-recordable-discs/` (one small file per recording, shared by all its copies).
