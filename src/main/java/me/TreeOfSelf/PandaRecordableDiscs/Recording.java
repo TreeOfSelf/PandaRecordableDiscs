@@ -142,6 +142,8 @@ public class Recording {
             int lengthTicks = in.readInt();
             int soundCount = in.readInt();
             List<Sound> sounds = new ArrayList<>(soundCount);
+            // A long recording repeats the same few sound ids: keep one copy of each
+            java.util.Map<String, String> ids = new java.util.HashMap<>();
             for (int i = 0; i < soundCount; i++) {
                 int tick = in.readInt();
                 byte kind = in.readByte();
@@ -151,14 +153,14 @@ public class Recording {
                 long seed = 0;
                 int type = 0, data = 0;
                 if (kind == KIND_SOUND || kind == KIND_LOOP) {
-                    soundId = in.readUTF();
+                    soundId = ids.computeIfAbsent(in.readUTF(), k -> k);
                     range = in.readFloat();
                     volume = in.readFloat();
                     pitch = in.readFloat();
                     seed = in.readLong();
                 }
                 if (kind == KIND_LOOP_STOP) {
-                    soundId = in.readUTF();
+                    soundId = ids.computeIfAbsent(in.readUTF(), k -> k);
                 }
                 if (kind != KIND_SOUND) {
                     type = in.readInt();

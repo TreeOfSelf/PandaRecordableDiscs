@@ -67,21 +67,48 @@ public class RecordingStore {
         });
     }
 
-    public static synchronized Recording get(UUID id) {
-        Recording recording = CACHE.get(id);
-        if (recording == null) {
-            recording = PENDING.get(id);
+    private static final Map<UUID, java.util.concurrent.CompletableFuture<Recording>> LOADING = new java.util.HashMap<>();
+
+    /**
+     * The recording, read on the writer thread if it isn't in memory: a hopper clock cycling many discs through a
+     * jukebox must not read files on the server thread. Completes with null if it doesn't exist or can't be read.
+     */
+    public static synchronized java.util.concurrent.CompletableFuture<Recording> load(UUID id) {
+        Recording cached = CACHE.get(id);
+        if (cached == null) {
+            cached = PENDING.get(id);
         }
-        if (recording != null) {
+        if (cached != null) {
+            return java.util.concurrent.CompletableFuture.completedFuture(cached);
+        }
+        return LOADING.computeIfAbsent(id, key -> java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+            Recording recording = get(key);
+            synchronized (RecordingStore.class) {
+                LOADING.remove(key);
+            }
             return recording;
+        }, writer));
+    }
+
+    private static Recording get(UUID id) {
+        synchronized (RecordingStore.class) {
+            Recording recording = CACHE.get(id);
+            if (recording == null) {
+                recording = PENDING.get(id);
+            }
+            if (recording != null) {
+                return recording;
+            }
         }
         Path file = file(id);
         if (!Files.exists(file)) {
             return null;
         }
         try {
-            recording = Recording.read(id, file);
-            CACHE.put(id, recording);
+            Recording recording = Recording.read(id, file);
+            synchronized (RecordingStore.class) {
+                CACHE.put(id, recording);
+            }
             return recording;
         } catch (IOException e) {
             PandaRecordableDiscs.LOGGER.error("Could not read recording {}", id, e);
