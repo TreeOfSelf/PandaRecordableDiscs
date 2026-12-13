@@ -6,6 +6,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -83,6 +84,19 @@ public class DiscItem extends Item implements PolymerItem {
 
     public static int lengthTicks(ItemStack stack) {
         return data(stack).getIntOr("ticks", 0);
+    }
+
+    // The vanilla disc a recorded disc looks like
+    public static Item skin(ItemStack stack) {
+        Identifier id = Identifier.tryParse(data(stack).getStringOr("skin", ""));
+        Item item = id == null ? null : BuiltInRegistries.ITEM.getOptional(id).orElse(null);
+        return item == null || item == Items.AIR ? Items.MUSIC_DISC_STAL : item;
+    }
+
+    public static void setSkin(ItemStack stack, Item skin) {
+        CompoundTag tag = data(stack);
+        tag.putString("skin", BuiltInRegistries.ITEM.getKey(skin).toString());
+        setData(stack, tag);
     }
 
     public static String author(ItemStack stack) {
@@ -167,9 +181,16 @@ public class DiscItem extends Item implements PolymerItem {
                 if (session != null) {
                     Recorder.stop(session);
                 }
+                if (state(stack) == State.RECORDED) {
+                    SkinMenu.open(serverPlayer, stack);
+                }
                 return InteractionResult.SUCCESS;
             }
             default -> {
+                if (player.isShiftKeyDown()) {
+                    SkinMenu.open(serverPlayer, stack);
+                    return InteractionResult.SUCCESS;
+                }
                 return InteractionResult.PASS;
             }
         }
@@ -234,12 +255,12 @@ public class DiscItem extends Item implements PolymerItem {
 
     @Override
     public Item getPolymerItem(ItemStack stack, PacketContext context) {
-        return state(stack) == State.RECORDED ? Items.MUSIC_DISC_STAL : Items.MUSIC_DISC_STRAD;
+        return state(stack) == State.RECORDED ? skin(stack) : Items.MUSIC_DISC_STRAD;
     }
 
     @Override
     public Identifier getPolymerItemModel(ItemStack stack, PacketContext context, HolderLookup.Provider lookup) {
-        return Identifier.withDefaultNamespace(state(stack) == State.RECORDED ? "music_disc_stal" : "music_disc_strad");
+        return BuiltInRegistries.ITEM.getKey(getPolymerItem(stack, context));
     }
 
     @Override
@@ -255,12 +276,18 @@ public class DiscItem extends Item implements PolymerItem {
                 lore.add(Component.literal("Recorded by " + author).withStyle(s -> s.withColor(ChatFormatting.GRAY).withItalic(false)));
             }
             lore.add(Component.literal("Length " + formatLength(lengthTicks(stack))).withStyle(s -> s.withColor(ChatFormatting.GRAY).withItalic(false)));
+            lore.add(Component.literal("Sneak + use to change the design").withStyle(s -> s.withColor(ChatFormatting.DARK_GRAY).withItalic(false)));
         } else if (state == State.RECORDING) {
             out.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
             lore.add(Component.literal("Use again to stop recording").withStyle(s -> s.withColor(ChatFormatting.GRAY).withItalic(false)));
         } else {
             lore.add(Component.literal("Use to record the sounds around you").withStyle(s -> s.withColor(ChatFormatting.GRAY).withItalic(false)));
         }
-        out.set(DataComponents.LORE, new ItemLore(lore));
+        // Keep lore the disc itself carries (an anvil rename can add "Forged by" lines) under the disc's own lines
+        ItemLore own = stack.get(DataComponents.LORE);
+        if (own != null) {
+            lore.addAll(own.lines());
+        }
+        out.set(DataComponents.LORE, new ItemLore(lore.subList(0, Math.min(lore.size(), ItemLore.MAX_LINES))));
     }
 }

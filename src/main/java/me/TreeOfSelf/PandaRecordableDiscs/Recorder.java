@@ -31,6 +31,11 @@ import java.util.concurrent.ConcurrentHashMap;
 public class Recorder {
     // Sounds per recording, so a lag machine can't fill memory
     private static final int MAX_SOUNDS = 200_000;
+    // Sounds one recording keeps from a single tick: far more than anything normal (the client only plays about 250
+    // at once), but a sound-spam machine can't be copied onto a disc and replayed in many jukeboxes at once
+    private static final int MAX_SOUNDS_PER_TICK = 100;
+    // Voice frames per recording (20 ms each): 20 minutes of speech across all speakers, about 6 MB
+    private static final int MAX_VOICE_FRAMES = 60_000;
     // A disc not seen in its recorder's inventory for this long (dropped, put in a chest) ends the recording
     private static final int UNSEEN_TICKS = 10;
 
@@ -46,6 +51,8 @@ public class Recorder {
         volatile ServerPlayer player;
         volatile int lastSeenTick;
         final List<Recording.Sound> sounds = new ArrayList<>();
+        int soundTick = -1;
+        int soundsThisTick;
         // Speaker UUID to frames, filled from the voice chat thread
         final Map<UUID, List<Recording.VoiceFrame>> voices = new LinkedHashMap<>();
         int voiceFrames;
@@ -68,6 +75,18 @@ public class Recorder {
             return inRange(level, x, y, z, DiscConfig.config.recordRange);
         }
 
+        // Room for one more sound this tick (and in the whole recording)
+        boolean roomFor(int tick) {
+            if (sounds.size() >= MAX_SOUNDS) {
+                return false;
+            }
+            if (tick != soundTick) {
+                soundTick = tick;
+                soundsThisTick = 0;
+            }
+            return soundsThisTick++ < MAX_SOUNDS_PER_TICK;
+        }
+
         boolean inRange(ServerLevel level, double x, double y, double z, double range) {
             ServerPlayer p = player;
             return p.level() == level && p.distanceToSqr(x, y, z) <= range * range;
@@ -77,9 +96,8 @@ public class Recorder {
             return player;
         }
 
-        // ClientSounds state: the client's rain sound timer and its random for block ambience
+        // ClientSounds state: the client's rain sound timer
         public int rainSoundTime;
-        public final net.minecraft.util.RandomSource ambienceRandom = net.minecraft.util.RandomSource.create();
     }
 
     public static void start(MinecraftServer minecraftServer) {
@@ -249,7 +267,7 @@ public class Recorder {
             if (only != null && session != only) {
                 continue;
             }
-            if (session.sounds.size() < MAX_SOUNDS && session.inRange(level, x, y, z, range)) {
+            if (session.inRange(level, x, y, z, range) && session.roomFor(level.getServer().getTickCount())) {
                 Vec3 at = session.player.position();
                 session.sounds.add(new Recording.Sound(level.getServer().getTickCount() - session.startTick + delayTicks, Recording.KIND_SOUND,
                     id, fixedRange, (float) (x - at.x), (float) (y - at.y), (float) (z - at.z), volume, pitch, seed, 0, 0));
@@ -274,7 +292,7 @@ public class Recorder {
         String id = BuiltInRegistries.SOUND_EVENT.wrapAsHolder(sound).unwrapKey().map(k -> k.identifier().toString())
             .orElse(sound.location().toString());
         for (Session session : SESSIONS.values()) {
-            if (session.sounds.size() < MAX_SOUNDS && session.inRange(level, x, y, z)) {
+            if (session.inRange(level, x, y, z) && session.roomFor(level.getServer().getTickCount())) {
                 Vec3 at = session.player.position();
                 session.sounds.add(new Recording.Sound(level.getServer().getTickCount() - session.startTick, Recording.KIND_LOOP, id, Float.NaN,
                     (float) (x - at.x), (float) (y - at.y), (float) (z - at.z), volume, pitch, level.getRandom().nextLong(), key, lengthTicks));
@@ -325,7 +343,7 @@ public class Recorder {
             return;
         }
         for (Session session : SESSIONS.values()) {
-            if (session.sounds.size() < MAX_SOUNDS && session.inRange(level, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5)) {
+            if (session.inRange(level, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) && session.roomFor(level.getServer().getTickCount())) {
                 Vec3 at = session.player.position();
                 session.sounds.add(new Recording.Sound(level.getServer().getTickCount() - session.startTick, Recording.KIND_LEVEL_EVENT, null,
                     Float.NaN, (float) (pos.getX() + 0.5 - at.x), (float) (pos.getY() + 0.5 - at.y), (float) (pos.getZ() + 0.5 - at.z),
@@ -348,7 +366,7 @@ public class Recorder {
                 continue;
             }
             int ms = (int) ((now - session.startNanos) / 1_000_000L);
-            if (ms > maxMs) {
+            if (ms > maxMs || session.voiceFrames >= MAX_VOICE_FRAMES) {
                 continue;
             }
             Vec3 at = session.player.position();

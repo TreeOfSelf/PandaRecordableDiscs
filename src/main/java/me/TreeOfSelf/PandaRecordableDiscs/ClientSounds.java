@@ -15,7 +15,6 @@ import net.minecraft.world.entity.EntityEvent;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.animal.sniffer.Sniffer;
 import net.minecraft.world.entity.decoration.ArmorStand;
-import net.minecraft.world.entity.monster.Blaze;
 import net.minecraft.world.entity.monster.zombie.ZombieVillager;
 import net.minecraft.world.entity.projectile.EvokerFangs;
 import net.minecraft.world.entity.projectile.FireworkRocketEntity;
@@ -23,21 +22,18 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.FireworkExplosion;
 import net.minecraft.world.item.component.Fireworks;
 import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
-import net.minecraft.world.level.material.FluidState;
-import net.minecraft.world.phys.AABB;
 
 import java.util.List;
 
 /**
  * Sounds the server never sends: each client makes them itself. They are recreated here the way the vanilla client
- * does it, so a recording sounds like what a player standing at the recorder heard. Cave and biome ambience and music
- * are left out on purpose.
+ * does it. Only sounds every player nearby hears the same way are recreated (rain, thunder, totems, fireworks, ...):
+ * random ambience that differs per player (furnace and fire crackles, portal hum, lava pops, blaze crackle, cave
+ * sounds) is left out on purpose.
  */
 public class ClientSounds {
-    // Set while a recorder's surroundings are simulated: Level.playLocalSound (a no-op on the server) is captured for
-    // that recorder only, since ambience belongs to one listener
+    // Set while ClientSounds recreates sounds for one recorder only (rain falls around each listener)
     public static volatile Recorder.Session listener;
 
     // The client's default rain radius (Video Settings, Weather Radius)
@@ -49,37 +45,9 @@ public class ClientSounds {
         }
         listener = session;
         try {
-            blockAmbience(level, player, session.ambienceRandom);
             rain(session, level, player);
         } finally {
             listener = null;
-        }
-        blazes(level, player, session.ambienceRandom);
-    }
-
-    // ClientLevel.animateTick: every tick, random blocks around the player get animateTick (furnaces, fire, campfires,
-    // lava pops, flowing water, portals, candles, leaves, sand, ...), which plays local sounds
-    private static void blockAmbience(ServerLevel level, ServerPlayer player, RandomSource random) {
-        BlockPos center = player.blockPosition();
-        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-        for (int i = 0; i < 667; i++) {
-            animateTick(level, center, 16, random, pos);
-            animateTick(level, center, 32, random, pos);
-        }
-    }
-
-    private static void animateTick(ServerLevel level, BlockPos center, int r, RandomSource random, BlockPos.MutableBlockPos pos) {
-        pos.set(center.getX() + random.nextInt(r) - random.nextInt(r), center.getY() + random.nextInt(r) - random.nextInt(r),
-            center.getZ() + random.nextInt(r) - random.nextInt(r));
-        // Never load chunks for this
-        if (!level.isLoaded(pos)) {
-            return;
-        }
-        BlockState state = level.getBlockState(pos);
-        state.getBlock().animateTick(state, level, pos, random);
-        FluidState fluid = state.getFluidState();
-        if (!fluid.isEmpty()) {
-            fluid.animateTick(level, pos, random);
         }
     }
 
@@ -117,17 +85,6 @@ public class ClientSounds {
                 Recorder.captureLocalSound(level, x, y, z, SoundEvents.WEATHER_RAIN_ABOVE, 0.1F, 0.5F, DiscConfig.config.recordRange, 0);
             } else {
                 Recorder.captureLocalSound(level, x, y, z, SoundEvents.WEATHER_RAIN, 0.2F, 1.0F, DiscConfig.config.recordRange, 0);
-            }
-        }
-    }
-
-    // Blaze.aiStep on the client: the burning crackle
-    private static void blazes(ServerLevel level, ServerPlayer player, RandomSource random) {
-        double range = DiscConfig.config.recordRange;
-        for (Blaze blaze : level.getEntitiesOfClass(Blaze.class, new AABB(player.blockPosition()).inflate(range))) {
-            if (random.nextInt(24) == 0 && !blaze.isSilent()) {
-                Recorder.captureLocalSound(level, blaze.getX() + 0.5, blaze.getY() + 0.5, blaze.getZ() + 0.5, SoundEvents.BLAZE_BURN,
-                    1.0F + random.nextFloat(), random.nextFloat() * 0.7F + 0.3F, range, 0);
             }
         }
     }
@@ -221,9 +178,5 @@ public class ClientSounds {
         }
     }
 
-    // Used by LevelMixin while a recorder's surroundings are simulated
-    public static void localSound(ServerLevel level, double x, double y, double z, SoundEvent sound, float volume, float pitch) {
-        Recorder.captureLocalSound(level, x, y, z, sound, volume, pitch, DiscConfig.config.recordRange, 0);
-    }
 
 }

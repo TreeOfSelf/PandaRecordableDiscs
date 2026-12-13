@@ -9,7 +9,8 @@ Fully server-side: players join with a vanilla client. Built on Polymer, works f
 
 1. Craft a **Blank Music Disc**: black dye + iron ingot + redstone (shapeless).
 2. Hold it and use it to start recording. The action bar shows the time.
-3. Use it again to stop. It is now a **Recorded Music Disc** with your name and the length on it.
+3. Use it again to stop. It is now a **Recorded Music Disc** with your name and the length on it, and a menu opens to
+   pick which vanilla disc it looks like (sneak + use the disc to change it later).
 4. Put it in a jukebox to play it back. Every sound plays at the same spot relative to the jukebox as it was relative
    to you while recording, in the Jukebox/Note Blocks volume slider.
 
@@ -27,18 +28,20 @@ footsteps of other players), explosions and sound-only world events.
 Some sounds are never sent by the server because each client makes them itself. The recorder recreates those the way
 the vanilla client does, as if a player stood where the recorder is:
 
-- Block and fluid ambience: furnaces, smokers, fire, campfires, lava pops, flowing water, nether portals, candles,
-  leaves, sand and the rest of vanilla's random block sounds
 - Rain (the same rain sounds a client plays around itself)
 - Thunder and lightning impact
 - Totem pops, firework blasts and twinkles, evoker fangs, zombie villagers being cured, armor stand hits
-- Tools and armor breaking, item and experience pickups, blazes burning, sniffers digging
+- Tools and armor breaking, item and experience pickups, sniffers digging
 - Looping sounds: bees buzzing, minecarts rolling, the guardian beam. The server can only send one-shot sounds, so
   these restart each time their sound file would end, at the volume and pitch the client would use. When the source
   stops (a minecart hits a wall, a bee lands), playback cuts the sound off at the same moment
 
-The rule: anything a real thing in the world makes, that everyone nearby hears, is recorded. Sounds with no source in
-the world are not: cave and biome ambience and music, and personal sounds like elytra wind.
+The rule: steady sounds every player nearby hears the same way are recorded. Random ambience that each client rolls for
+itself is not (furnace and fire crackles, portal hum, lava pops, blaze crackle, cave and biome sounds), nor music or
+personal sounds like elytra wind.
+
+Limits: a recording keeps at most 100 sounds per tick and 20 minutes of voice across all speakers, and stops after
+`maxRecordingSeconds`. The disc item only holds the recording's id, so a long recording never makes the item bigger.
 
 ## Simple Voice Chat (optional)
 
