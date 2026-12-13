@@ -267,6 +267,11 @@ public class Playback {
         }
     }
 
+    // Floodgate gives Bedrock players ids like this
+    private static boolean isBedrock(ServerPlayer player) {
+        return player.getUUID().getMostSignificantBits() == 0;
+    }
+
     // Everything comes out of the jukebox, as loud as it was recorded and fading over a jukebox's range
     private void sendSound(Recording.Sound sound) {
         Identifier id = Identifier.tryParse(sound.id());
@@ -290,13 +295,15 @@ public class Playback {
                 // carries like the real disc, a quieter one only 16 blocks
                 volume = sound.gain() >= 0.75F ? 4 : sound.gain();
             } else {
-                Mic.Placement placement = Mic.place(sound.id(), heard, distance);
+                Mic.Placement placement = isBedrock(player) ? Mic.placeBedrock(sound.id(), heard, distance)
+                    : Mic.place(sound.id(), heard, distance);
                 volume = placement.volume();
                 if (placement.distance() < distance) {
                     at = ears.add(center.subtract(ears).scale(placement.distance() / distance));
                 }
             }
-            player.connection.send(new ClientboundSoundPacket(holder, SoundSource.RECORDS, at.x, at.y, at.z, volume, sound.pitch(), sound.seed()));
+            player.connection.send(new ClientboundSoundPacket(holder, SoundSource.RECORDS, at.x, at.y, at.z, volume,
+                Math.clamp(sound.pitch(), 0.5F, 2.0F), sound.seed()));
         }
     }
 

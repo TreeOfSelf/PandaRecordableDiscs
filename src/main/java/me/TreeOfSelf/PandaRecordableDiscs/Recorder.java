@@ -11,6 +11,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
@@ -19,6 +20,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -278,6 +280,18 @@ public class Recorder {
         String id = sound.location().toString();
         for (Session session : SESSIONS.values()) {
             session.add(0, Recording.KIND_SOUND, id, Mic.hear(id, volume, distance), 1, level.getRandom().nextLong(), 0, 0);
+        }
+    }
+
+    // Players within 64 blocks (sideways) or in the raid hear the horn 13 blocks away, in the raiders' direction
+    public static void captureRaidHorn(ServerLevel level, BlockPos origin, Collection<ServerPlayer> inRaid) {
+        String id = id(SoundEvents.RAID_HORN);
+        Vec3 center = Vec3.atCenterOf(origin);
+        for (Session session : SESSIONS.values()) {
+            ServerPlayer player = session.player;
+            if (player.level() == level && (player.position().subtract(center).horizontalDistance() <= 64 || inRaid.contains(player))) {
+                session.add(0, Recording.KIND_SOUND, id, Mic.hear(id, 64, 13), 1, level.getRandom().nextLong(), 0, 0);
+            }
         }
     }
 

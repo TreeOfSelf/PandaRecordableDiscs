@@ -6,6 +6,7 @@
 		"JukeboxBlockEntityMixin",
 		"LightningBoltMixin",
 		"LivingEntityMixin",
+		"RaidMixin",
 		"ServerLevelMixin"
 	],
 	"injectors": {

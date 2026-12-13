@@ -66,4 +66,9 @@ public class Mic {
         }
         return new Placement(traits.range * (1 - heard), 1 / traits.volume);
     }
+
+    // Bedrock fades each sound its own way over distance but follows the volume exactly, so there it plays next to the player
+    public static Placement placeBedrock(String id, float heard, double distance) {
+        return new Placement(Math.min(distance, 1), Math.min(heard / Math.min(traits(id).volume, 1), 1));
+    }
 }

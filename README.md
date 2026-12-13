@@ -27,7 +27,7 @@ after the maximum length.
 ## What gets recorded
 
 Everything a player standing there would hear from the server: block sounds (note blocks, doors, breaking and placing),
-entity sounds (mobs, players, footsteps of other players), explosions, sound-only world events, and the wither spawn,
+entity sounds (mobs, players, footsteps of other players), explosions, raid horns, sound-only world events, and the wither spawn,
 dragon death and end portal sounds that every player hears.
 
 Jukeboxes are recorded too:
