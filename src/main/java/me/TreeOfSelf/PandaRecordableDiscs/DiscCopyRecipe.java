@@ -9,10 +9,7 @@ import net.minecraft.world.item.crafting.CustomRecipe;
 import net.minecraft.world.item.crafting.RecipeSerializer;
 import net.minecraft.world.level.Level;
 
-/**
- * Like copying a written book: one recorded disc plus any number of blank discs gives that many copies, and the
- * recorded disc stays in the grid.
- */
+// One recorded disc plus blank discs makes a copy; the recorded disc stays
 public class DiscCopyRecipe extends CustomRecipe {
     public static final DiscCopyRecipe INSTANCE = new DiscCopyRecipe();
     public static final RecipeSerializer<DiscCopyRecipe> SERIALIZER = new RecipeSerializer<>(MapCodec.unit(INSTANCE), StreamCodec.unit(INSTANCE));
@@ -22,7 +19,7 @@ public class DiscCopyRecipe extends CustomRecipe {
         return count(input) > 0;
     }
 
-    // Number of blank discs next to exactly one recorded disc, or 0 if the grid holds anything else
+// Blank discs next to exactly one recorded disc, else 0
     private static int count(CraftingInput input) {
         int blanks = 0;
         boolean source = false;
@@ -52,7 +49,7 @@ public class DiscCopyRecipe extends CustomRecipe {
         for (int slot = 0; slot < input.size(); slot++) {
             ItemStack stack = input.getItem(slot);
             if (DiscItem.state(stack) == DiscItem.State.RECORDED) {
-                // Discs stack to 1: one copy per craft, the other blanks stay in the grid for the next one
+// One copy per craft, the other blanks stay in the grid
                 return stack.copyWithCount(1);
             }
         }

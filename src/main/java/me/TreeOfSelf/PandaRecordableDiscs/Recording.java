@@ -14,26 +14,18 @@ import java.util.UUID;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
-/**
- * A finished recording. Sounds are timed in server ticks since the start (so note block rhythms stay exact), voice
- * frames in milliseconds (Simple Voice Chat sends one 20 ms Opus frame at a time). Positions are offsets from the
- * recording player, and are replayed as offsets from the jukebox.
- */
+// Sounds timed in ticks, voice in ms; positions are offsets from the recorder, replayed from the jukebox
 public class Recording {
     private static final int MAGIC = 0x50524443; // PRDC
     private static final int VERSION = 2;
 
     public static final byte KIND_SOUND = 0;
     public static final byte KIND_LEVEL_EVENT = 1;
-    // A looping sound (bee, minecart, guardian beam) starting: levelEvent holds the loop's key, levelEventData how
-    // many ticks the sound file lasts at that pitch
+    // A loop starting: levelEvent is its key, levelEventData how many ticks its file lasts
     public static final byte KIND_LOOP = 2;
     // That loop being cut off early: id is its sound, levelEvent its key
     public static final byte KIND_LOOP_STOP = 3;
 
-    /**
-     * One recorded event. For KIND_LEVEL_EVENT only the offset, levelEvent and levelEventData are used.
-     */
     public record Sound(int tick, byte kind, String id, float fixedRange, float dx, float dy, float dz, float volume, float pitch,
                         long seed, int levelEvent, int levelEventData) {
     }

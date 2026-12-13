@@ -16,18 +16,11 @@ public class DiscConfig {
     public static ConfigData config = new ConfigData();
 
     public static class ConfigData {
-        // Sounds (and voices) within this many blocks of the recording player are captured
         public double recordRange = 16;
-        // A recording stops by itself after this long
         public int maxRecordingSeconds = 600;
-        // Record Simple Voice Chat voices (players in a voice chat group are never recorded)
         public boolean recordVoice = true;
-        // Show "X is recording nearby" on the action bar of other players in range
         public boolean notifyNearby = true;
-        // Most sounds one player gets from all playing discs together in one tick: many jukeboxes next to each other
-        // can't flood a client off the server
         public int maxPlaybackSoundsPerPlayerTick = 150;
-        // Most discs with voices playing within 64 blocks of each other: more play without their voices
         public int maxVoicePlaybacksNearby = 4;
     }
 

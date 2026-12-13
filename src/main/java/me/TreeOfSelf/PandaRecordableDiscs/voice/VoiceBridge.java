@@ -6,9 +6,7 @@ import net.minecraft.world.phys.Vec3;
 
 import java.util.List;
 
-/**
- * Keeps Simple Voice Chat optional: nothing here touches its classes. VoicePlugin sets the backend when it loads.
- */
+// Keeps Simple Voice Chat optional: nothing here touches its classes
 public class VoiceBridge {
     public interface Handle {
         void stop();

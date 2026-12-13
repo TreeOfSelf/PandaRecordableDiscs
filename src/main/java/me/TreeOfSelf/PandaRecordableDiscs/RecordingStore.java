@@ -13,9 +13,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
-/**
- * Recordings live in world/panda-recordable-discs/<id>.rec (gzip). Discs only carry the id, so copies share one file.
- */
+// world/panda-recordable-discs/<id>.rec, gzip; copies of a disc share one file
 public class RecordingStore {
     private static final int CACHE_SIZE = 16;
     private static Path dir;
@@ -69,10 +67,7 @@ public class RecordingStore {
 
     private static final Map<UUID, java.util.concurrent.CompletableFuture<Recording>> LOADING = new java.util.HashMap<>();
 
-    /**
-     * The recording, read on the writer thread if it isn't in memory: a hopper clock cycling many discs through a
-     * jukebox must not read files on the server thread. Completes with null if it doesn't exist or can't be read.
-     */
+    // Read on the writer thread so hopper clocks can't stall the server; null if missing or unreadable
     public static synchronized java.util.concurrent.CompletableFuture<Recording> load(UUID id) {
         Recording cached = CACHE.get(id);
         if (cached == null) {

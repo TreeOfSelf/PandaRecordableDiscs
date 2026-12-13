@@ -25,21 +25,15 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
-/**
- * Jukeboxes playing a recorded disc. Sounds are sent on the server tick they were recorded on, relative to the
- * jukebox, in the Jukebox/Note Blocks volume category. Voices go through Simple Voice Chat when it is installed.
- */
 public class Playback {
     private record Key(ResourceKey<Level> dimension, BlockPos pos) {
     }
 
     private static final Map<Key, Playback> PLAYING = new HashMap<>();
-    // Players this close to a jukebox get the stop packets for its loops (loop sounds carry under 20 blocks, from
-    // up to recordRange blocks away)
+    // Range for loop stop packets: loop sounds carry under 20 blocks from up to recordRange away
     private static final double STOP_RANGE = 64;
 
-    // A looping sound this playback started that has not ended yet. Playback restarts it itself whenever its sound file
-    // ends; a recorded restart only brings its newest volume and pitch
+    // A loop this playback started; playback restarts it itself whenever its sound file ends
     private static class Loop {
         Recording.Sound sound;
         int endTick;
@@ -114,9 +108,6 @@ public class Playback {
         }
     }
 
-    /**
-     * Called whenever a jukebox's item changes.
-     */
     public static void onJukeboxItem(JukeboxBlockEntity jukebox) {
         if (!(jukebox.getLevel() instanceof ServerLevel level)) {
             return;
@@ -163,19 +154,14 @@ public class Playback {
     private record Cut(ServerLevel level, String soundId) {
     }
 
-    // Cuts asked for this tick, with the jukeboxes asking: done together at the end of the tick, one stop and one
-    // restart per sound however many loops of it ended
+    // Cuts asked for this tick: one stop and one restart per sound at the end of the tick
     private static final Map<Cut, java.util.List<Vec3>> CUTS = new HashMap<>();
 
     private void cut(String soundId, int tick) {
         CUTS.computeIfAbsent(new Cut(level, soundId), k -> new ArrayList<>()).add(center);
     }
 
-    /**
-     * Stops every disc-played copy of a sound for players near the jukeboxes that cut it (the stop packet can only
-     * pick a sound and a category, and discs play in the Jukebox/Note Blocks category), then starts again the loops
-     * of that sound that should still be playing at any jukebox nearby.
-     */
+    // The stop packet only picks a sound and category, so other discs' loops of that sound start again
     private static void processCuts(int tick) {
         if (CUTS.isEmpty()) {
             return;
@@ -226,9 +212,6 @@ public class Playback {
         return DiscItem.state(stack) == DiscItem.State.RECORDED && id.equals(DiscItem.id(stack));
     }
 
-    /**
-     * @return false once the playback is over
-     */
     private boolean tick(int tick) {
         if (!stillInJukebox()) {
             stop();

@@ -24,11 +24,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
-/**
- * Simple Voice Chat entrypoint, only loaded when it is installed. Records microphone packets near a recording player
- * and replays them from the jukebox, one locational channel per recorded speaker. Players without the voice chat
- * mod just hear the game sounds.
- */
+// Simple Voice Chat entrypoint, only loaded when it is installed
 public class VoicePlugin implements VoicechatPlugin {
     private static final String CATEGORY = "recorded_discs";
     private static final int GAP_MS = 200;

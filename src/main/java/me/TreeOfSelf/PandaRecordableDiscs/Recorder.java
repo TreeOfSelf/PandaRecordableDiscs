@@ -24,15 +24,11 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
-/**
- * Running recordings. A recording follows the player who started it: every sound the server sends within range of
- * them is stored as an offset from where they were standing at that moment.
- */
+// Running recordings: sounds are stored as offsets from the recording player
 public class Recorder {
     // Sounds per recording, so a lag machine can't fill memory
     private static final int MAX_SOUNDS = 200_000;
-    // Sounds one recording keeps from a single tick: far more than anything normal (the client only plays about 250
-    // at once), but a sound-spam machine can't be copied onto a disc and replayed in many jukeboxes at once
+    // Far more than anything normal, but a sound-spam machine can't be copied onto discs
     private static final int MAX_SOUNDS_PER_TICK = 100;
     // Voice frames per recording (20 ms each): 20 minutes of speech across all speakers, about 6 MB
     private static final int MAX_VOICE_FRAMES = 60_000;
@@ -238,8 +234,7 @@ public class Recorder {
         }
     }
 
-    // Level events the client turns into sounds only (no particles). Jukebox songs, portal travel and the global
-    // boss sounds are left out: they don't replay sensibly.
+    // Level events the client turns into sounds only; jukebox songs, portals and boss sounds are left out
     private static boolean isSoundLevelEvent(int type) {
         return type >= 1000 && type <= 1054 && type != 1010 && type != 1011 && type != 1023 && type != 1028
             && type != 1032 && type != 1038;
@@ -250,10 +245,6 @@ public class Recorder {
         captureSound(level, x, y, z, sound, volume, pitch, seed, DiscConfig.config.recordRange, 0);
     }
 
-    /**
-     * @param range       how far from the recorder the sound is still captured
-     * @param delayTicks  the client plays it this many ticks later (firework twinkles)
-     */
     public static void captureSound(ServerLevel level, double x, double y, double z, Holder<SoundEvent> sound, float volume,
                                     float pitch, long seed, double range, int delayTicks) {
         if (SESSIONS.isEmpty()) {
@@ -275,18 +266,14 @@ public class Recorder {
         }
     }
 
-    /**
-     * A sound only clients make (see ClientSounds), captured like the client would play it.
-     */
+    // A sound only clients make (see ClientSounds)
     public static void captureLocalSound(ServerLevel level, double x, double y, double z, SoundEvent sound, float volume, float pitch,
                                          double range, int delayTicks) {
         captureSound(level, x, y, z, BuiltInRegistries.SOUND_EVENT.wrapAsHolder(sound), volume, pitch, level.getRandom().nextLong(), range,
             delayTicks);
     }
 
-    /**
-     * A looping sound (re)starting: key tells loops apart, lengthTicks is how long its sound file plays.
-     */
+    // A looping sound starting: key tells loops apart, lengthTicks is how long its file plays
     public static void captureLoop(ServerLevel level, double x, double y, double z, SoundEvent sound, float volume, float pitch, int key,
                                    int lengthTicks) {
         String id = BuiltInRegistries.SOUND_EVENT.wrapAsHolder(sound).unwrapKey().map(k -> k.identifier().toString())
@@ -300,10 +287,7 @@ public class Recorder {
         }
     }
 
-    /**
-     * A looping sound cut off before its file ended. Goes to every recording in the level: one that never heard the
-     * loop start just ignores it on playback.
-     */
+    // A loop cut off early; recordings that never heard it start ignore it
     public static void captureLoopStop(ServerLevel level, SoundEvent sound, int key) {
         String id = BuiltInRegistries.SOUND_EVENT.wrapAsHolder(sound).unwrapKey().map(k -> k.identifier().toString())
             .orElse(sound.location().toString());
@@ -352,9 +336,7 @@ public class Recorder {
         }
     }
 
-    /**
-     * Called from the voice chat thread for every microphone packet.
-     */
+    // Called from the voice chat thread
     public static void captureVoice(ServerPlayer speaker, byte[] opus) {
         if (SESSIONS.isEmpty() || !DiscConfig.config.recordVoice) {
             return;

@@ -19,12 +19,7 @@ import java.util.Iterator;
 import java.util.Map;
 import java.util.UUID;
 
-/**
- * Looping sounds the client attaches to an entity (bees buzzing, minecarts rolling, the guardian beam), with the
- * volume and pitch formulas of the client's sound instances. The server can only send one-shot sounds, so a loop is
- * recorded as starts (each lasting one play of its sound file) and stops. On playback a stop cuts the sound off.
- * The guardian beam also restarts when its volume changes a lot, since a playing sound keeps its starting volume.
- */
+// Entity loop sounds (bees, minecarts, guardian beam) with the client's volume and pitch formulas
 public class LoopSounds {
     // Shortest variant of each loop's sound file, in seconds: restarting after the shortest never leaves a gap
     private static final float MINECART_SECONDS = 1.935F;
@@ -34,8 +29,7 @@ public class LoopSounds {
     // A loop restarts when its volume has changed by this factor, but not more often than every MIN_RESTART_TICKS
     private static final float VOLUME_STEP = 1.5F;
     private static final int MIN_RESTART_TICKS = 10;
-    // A loop is only cut after being silent this long: bees hover and minecarts slow for a moment all the time, and a
-    // cut stops every disc copy of that sound nearby
+    // Silence needed before a loop is cut: bees hover and minecarts slow for a moment all the time
     private static final int QUIET_TICKS = 10;
 
     private static class State {
@@ -147,8 +141,7 @@ public class LoopSounds {
             return;
         }
         state.quietTicks = 0;
-        // Only the guardian beam restarts to follow its volume (it swells as it charges): bees and minecarts pick up
-        // their new volume when the loop restarts by itself
+        // Only the guardian beam restarts to follow its volume, the others pick it up on their next restart
         boolean volumeChanged = entity instanceof Guardian && (volume > state.playingVolume * VOLUME_STEP || volume < state.playingVolume / VOLUME_STEP)
             && tick - state.startTick >= MIN_RESTART_TICKS;
         if (sound != state.playing || tick >= state.endTick || volumeChanged || restartAll) {

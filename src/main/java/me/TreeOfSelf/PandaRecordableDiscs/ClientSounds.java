@@ -26,12 +26,7 @@ import net.minecraft.world.level.levelgen.Heightmap;
 
 import java.util.List;
 
-/**
- * Sounds the server never sends: each client makes them itself. They are recreated here the way the vanilla client
- * does it. Only sounds every player nearby hears the same way are recreated (rain, thunder, totems, fireworks, ...):
- * random ambience that differs per player (furnace and fire crackles, portal hum, lava pops, blaze crackle, cave
- * sounds) is left out on purpose.
- */
+// Sounds each client makes itself, recreated the way the vanilla client does
 public class ClientSounds {
     // Set while ClientSounds recreates sounds for one recorder only (rain falls around each listener)
     public static volatile Recorder.Session listener;
@@ -73,7 +68,7 @@ public class ClientSounds {
             if (top.getY() > level.getMinY() && top.getY() <= camera.getY() + 10 && top.getY() >= camera.getY() - 10
                 && level.getBiome(top).value().getPrecipitationAt(top, level.getSeaLevel()) == Biome.Precipitation.RAIN) {
                 rainPos = top.below();
-                // the client also rolls two doubles per particle for its position
+                // The client also rolls two doubles per particle for its position
                 random.nextDouble();
                 random.nextDouble();
             }

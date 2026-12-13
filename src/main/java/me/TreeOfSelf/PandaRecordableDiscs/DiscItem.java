@@ -37,11 +37,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-/**
- * One item with three states, kept in custom data so a disc never has to be swapped for another item:
- * blank (no data), recording (id of the running session), recorded (id of the saved recording, author, length).
- * The recording's id is the session's id, so a disc left in "recording" after a crash or logoff still finds its file.
- */
+// Blank, recording or recorded, kept in custom data so the item never changes
 public class DiscItem extends Item implements PolymerItem {
     private static final String TAG = "panda_recordable_disc";
     private static final String STATE_RECORDING = "recording";
@@ -86,11 +82,14 @@ public class DiscItem extends Item implements PolymerItem {
         return data(stack).getIntOr("ticks", 0);
     }
 
-    // The vanilla disc a recorded disc looks like
     public static Item skin(ItemStack stack) {
         Identifier id = Identifier.tryParse(data(stack).getStringOr("skin", ""));
         Item item = id == null ? null : BuiltInRegistries.ITEM.getOptional(id).orElse(null);
         return item == null || item == Items.AIR ? Items.MUSIC_DISC_STAL : item;
+    }
+
+    public static boolean hasSkin(ItemStack stack) {
+        return !data(stack).getStringOr("skin", "").isEmpty();
     }
 
     public static void setSkin(ItemStack stack, Item skin) {
@@ -133,9 +132,7 @@ public class DiscItem extends Item implements PolymerItem {
         setData(stack, tag);
     }
 
-    /**
-     * A disc still marked "recording" whose session is over becomes recorded (if its file exists) or blank again.
-     */
+    // A disc left in "recording" whose session is over becomes recorded, or blank if no file exists
     public static void settle(ItemStack stack) {
         if (state(stack) != State.RECORDING) {
             return;
@@ -181,7 +178,7 @@ public class DiscItem extends Item implements PolymerItem {
                 if (session != null) {
                     Recorder.stop(session);
                 }
-                // The disc changed in place: make sure the client sees the recorded disc, not the blank one
+                // Changed in place: resend so the client doesn't keep the blank disc
                 serverPlayer.inventoryMenu.sendAllDataToRemote();
                 if (state(stack) == State.RECORDED) {
                     SkinMenu.openSoon(serverPlayer, stack);
@@ -189,10 +186,6 @@ public class DiscItem extends Item implements PolymerItem {
                 return InteractionResult.SUCCESS;
             }
             default -> {
-                if (player.isShiftKeyDown()) {
-                    SkinMenu.openSoon(serverPlayer, stack);
-                    return InteractionResult.SUCCESS;
-                }
                 return InteractionResult.PASS;
             }
         }
@@ -235,7 +228,7 @@ public class DiscItem extends Item implements PolymerItem {
         } else if (owner.getUUID().equals(session.playerId)) {
             session.seen(level.getServer().getTickCount());
         } else {
-            // Someone else has the disc now: the recording follows the player who started it, so it ends here
+            // The recording follows the player who started it
             Recorder.stop(session);
             settle(stack);
         }
@@ -277,10 +270,7 @@ public class DiscItem extends Item implements PolymerItem {
         out.remove(DataComponents.JUKEBOX_PLAYABLE);
     }
 
-    /**
-     * Polymer turns the server tooltip (minus the name) into the client's lore, so the disc's lines go in front of it:
-     * lore the disc itself carries (an anvil rename can add "Forged by" lines) stays under them.
-     */
+    // Polymer turns this tooltip into the client lore; the disc's own lore stays under these lines
     @Override
     public void modifyClientTooltip(List<Component> tooltip, ItemStack stack, @Nullable PacketContext context) {
         State state = state(stack);
@@ -291,7 +281,6 @@ public class DiscItem extends Item implements PolymerItem {
                 lines.add(Component.literal("Recorded by " + author).withStyle(ChatFormatting.GRAY));
             }
             lines.add(Component.literal("Length " + formatLength(lengthTicks(stack))).withStyle(ChatFormatting.GRAY));
-            lines.add(Component.literal("Sneak + use to change the design").withStyle(ChatFormatting.DARK_GRAY));
         } else if (state == State.RECORDING) {
             lines.add(Component.literal("Use again to stop recording").withStyle(ChatFormatting.GRAY));
         } else {
