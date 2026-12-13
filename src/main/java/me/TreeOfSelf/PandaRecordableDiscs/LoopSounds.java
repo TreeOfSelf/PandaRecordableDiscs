@@ -31,6 +31,8 @@ public class LoopSounds {
     private static final int MIN_RESTART_TICKS = 10;
     // Silence needed before a loop is cut: bees hover and minecarts slow for a moment all the time
     private static final int QUIET_TICKS = 10;
+    // No loop carries further
+    private static final double RANGE = 20;
 
     private static class State {
         ServerLevel level;
@@ -56,13 +58,12 @@ public class LoopSounds {
 
     public static void tick(MinecraftServer server, Iterable<Recorder.Session> sessions) {
         int tick = server.getTickCount();
-        double range = DiscConfig.config.recordRange;
         for (Recorder.Session session : sessions) {
             ServerPlayer player = session.player();
             if (!(player.level() instanceof ServerLevel level)) {
                 continue;
             }
-            for (Entity entity : level.getEntities((Entity) null, new AABB(player.blockPosition()).inflate(range),
+            for (Entity entity : level.getEntities((Entity) null, new AABB(player.blockPosition()).inflate(RANGE),
                 e -> e instanceof Bee || e instanceof AbstractMinecart || e instanceof Guardian)) {
                 State state = STATES.computeIfAbsent(entity.getUUID(), k -> new State());
                 if (state.lastSeen != tick) {

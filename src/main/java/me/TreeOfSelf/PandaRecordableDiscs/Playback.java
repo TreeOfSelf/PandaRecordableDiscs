@@ -5,7 +5,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.protocol.game.ClientboundLevelEventPacket;
 import net.minecraft.network.protocol.game.ClientboundSoundPacket;
 import net.minecraft.network.protocol.game.ClientboundStopSoundPacket;
 import net.minecraft.resources.Identifier;
@@ -30,8 +29,7 @@ public class Playback {
     }
 
     private static final Map<Key, Playback> PLAYING = new HashMap<>();
-    // Range for loop stop packets: loop sounds carry under 20 blocks from up to recordRange away
-    private static final double STOP_RANGE = 64;
+    private static final double STOP_RANGE = Mic.JUKEBOX_RANGE;
 
     // A loop this playback started; playback restarts it itself whenever its sound file ends
     private static class Loop {
@@ -70,8 +68,8 @@ public class Playback {
     private void begin(Recording recording, int tick) {
         this.recording = recording;
         this.startTick = tick;
-        if (!recording.voices.isEmpty() && voicedNearby() < DiscConfig.config.maxVoicePlaybacksNearby) {
-            voice = VoiceBridge.play(level, center, recording.voices);
+        if (!recording.voice.isEmpty() && voicedNearby() < DiscConfig.config.maxVoicePlaybacksNearby) {
+            voice = VoiceBridge.play(level, center, recording.voice);
         }
     }
 
@@ -96,16 +94,6 @@ public class Playback {
         }
         int sent = SENT.merge(player.getUUID(), 1, Integer::sum);
         return sent <= DiscConfig.config.maxPlaybackSoundsPerPlayerTick;
-    }
-
-    private static void send(ServerLevel level, double x, double y, double z, double range, net.minecraft.network.protocol.Packet<?> packet) {
-        int tick = level.getServer().getTickCount();
-        for (ServerPlayer player : level.players()) {
-            double ddx = x - player.getX(), ddy = y - player.getY(), ddz = z - player.getZ();
-            if (ddx * ddx + ddy * ddy + ddz * ddz < range * range && budget(player, tick)) {
-                player.connection.send(packet);
-            }
-        }
     }
 
     public static void onJukeboxItem(JukeboxBlockEntity jukebox) {
@@ -139,6 +127,7 @@ public class Playback {
         if (voice != null) {
             voice.stop();
         }
+        Recorder.captureDiscEnd(this);
         // Forget this jukebox's loops first, so cutting them doesn't start them again
         int tick = level.getServer().getTickCount();
         java.util.Set<String> running = new java.util.HashSet<>();
@@ -185,9 +174,10 @@ public class Playback {
                     continue;
                 }
                 for (Loop loop : other.loops.values()) {
-                    if (loop.sound.id().equals(soundId) && tick < loop.endTick) {
+                    // A song could only start over from its beginning, so it stays cut
+                    if (loop.sound.kind() == Recording.KIND_LOOP && loop.sound.id().equals(soundId) && tick < loop.endTick) {
                         other.sendSound(loop.sound);
-                        loop.endTick = tick + loop.sound.levelEventData();
+                        loop.endTick = tick + loop.sound.lengthTicks();
                     }
                 }
             }
@@ -237,7 +227,7 @@ public class Playback {
                 if (loop.renewed) {
                     loop.renewed = false;
                     sendSound(loop.sound);
-                    loop.endTick = tick + loop.sound.levelEventData();
+                    loop.endTick = tick + loop.sound.lengthTicks();
                 } else {
                     it.remove();
                 }
@@ -252,26 +242,23 @@ public class Playback {
     }
 
     private void play(Recording.Sound sound, int tick) {
-        double x = center.x + sound.dx(), y = center.y + sound.dy(), z = center.z + sound.dz();
+        Recorder.captureDisc(this, level, center, sound);
         switch (sound.kind()) {
-            // Like level.levelEvent: everyone within 64 blocks
-            case Recording.KIND_LEVEL_EVENT -> send(level, x, y, z, 64,
-                new ClientboundLevelEventPacket(sound.levelEvent(), BlockPos.containing(x, y, z), sound.levelEventData(), false));
-            case Recording.KIND_LOOP -> {
-                Loop loop = loops.get(sound.levelEvent());
-                if (loop != null && tick < loop.endTick && loop.sound.id().equals(sound.id())) {
+            case Recording.KIND_LOOP, Recording.KIND_SONG -> {
+                Loop loop = loops.get(sound.key());
+                if (sound.kind() == Recording.KIND_LOOP && loop != null && tick < loop.endTick && loop.sound.id().equals(sound.id())) {
                     loop.sound = sound;
                     loop.renewed = true;
                 } else {
-                    loops.put(sound.levelEvent(), new Loop(sound, tick + sound.levelEventData()));
-                    // A cut of this sound at the end of the tick starts it anyway
-                    if (!CUTS.containsKey(new Cut(level, sound.id()))) {
+                    loops.put(sound.key(), new Loop(sound, tick + sound.lengthTicks()));
+                    // A cut of this loop at the end of the tick starts it anyway
+                    if (sound.kind() == Recording.KIND_SONG || !CUTS.containsKey(new Cut(level, sound.id()))) {
                         sendSound(sound);
                     }
                 }
             }
-            case Recording.KIND_LOOP_STOP -> {
-                Loop loop = loops.remove(sound.levelEvent());
+            case Recording.KIND_STOP -> {
+                Loop loop = loops.remove(sound.key());
                 if (loop != null && tick < loop.endTick) {
                     cut(loop.sound.id(), tick);
                 }
@@ -280,18 +267,37 @@ public class Playback {
         }
     }
 
+    // Everything comes out of the jukebox, as loud as it was recorded and fading over a jukebox's range
     private void sendSound(Recording.Sound sound) {
-        double x = center.x + sound.dx(), y = center.y + sound.dy(), z = center.z + sound.dz();
         Identifier id = Identifier.tryParse(sound.id());
         if (id == null) {
             return;
         }
         Holder<SoundEvent> holder = BuiltInRegistries.SOUND_EVENT.get(id).<Holder<SoundEvent>>map(h -> h)
-            .orElseGet(() -> Holder.direct(Float.isNaN(sound.fixedRange()) ? SoundEvent.createVariableRangeEvent(id)
-                : SoundEvent.createFixedRangeEvent(id, sound.fixedRange())));
-        // Like level.playSeededSound, sent only to players with budget left this tick
-        send(level, x, y, z, holder.value().getRange(sound.volume()),
-            new ClientboundSoundPacket(holder, SoundSource.RECORDS, x, y, z, sound.volume(), sound.pitch(), sound.seed()));
+            .orElseGet(() -> Holder.direct(SoundEvent.createVariableRangeEvent(id)));
+        int tick = level.getServer().getTickCount();
+        for (ServerPlayer player : level.players()) {
+            Vec3 ears = player.getEyePosition();
+            double distance = ears.distanceTo(center);
+            float heard = Mic.fade(sound.gain(), distance, Mic.JUKEBOX_RANGE);
+            if (heard < Mic.SILENT || !budget(player, tick)) {
+                continue;
+            }
+            Vec3 at = center;
+            float volume;
+            if (sound.kind() == Recording.KIND_SONG) {
+                // Plays for minutes while players walk around, so it has to stay at the jukebox: a song recorded close by
+                // carries like the real disc, a quieter one only 16 blocks
+                volume = sound.gain() >= 0.75F ? 4 : sound.gain();
+            } else {
+                Mic.Placement placement = Mic.place(sound.id(), heard, distance);
+                volume = placement.volume();
+                if (placement.distance() < distance) {
+                    at = ears.add(center.subtract(ears).scale(placement.distance() / distance));
+                }
+            }
+            player.connection.send(new ClientboundSoundPacket(holder, SoundSource.RECORDS, at.x, at.y, at.z, volume, sound.pitch(), sound.seed()));
+        }
     }
 
     public static void tick(MinecraftServer server) {

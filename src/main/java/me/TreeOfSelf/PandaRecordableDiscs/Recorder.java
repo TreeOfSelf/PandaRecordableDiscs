@@ -1,9 +1,11 @@
 package me.TreeOfSelf.PandaRecordableDiscs;
 
+import me.TreeOfSelf.PandaRecordableDiscs.voice.VoiceBridge;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -12,19 +14,19 @@ import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.SoundType;
-import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.item.JukeboxSong;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
-// Running recordings: sounds are stored as offsets from the recording player
+// Running recordings: every sound is stored as loud as it was at the recording player
 public class Recorder {
     // Sounds per recording, so a lag machine can't fill memory
     private static final int MAX_SOUNDS = 200_000;
@@ -35,6 +37,10 @@ public class Recorder {
 
     private static final Map<UUID, Session> SESSIONS = new ConcurrentHashMap<>();
     private static MinecraftServer server;
+
+    // A vanilla song or a loop from a playing disc that this recording picked up
+    private record Song(int key, String id, Level level, Vec3 pos) {
+    }
 
     public static class Session {
         public final UUID id;
@@ -47,8 +53,11 @@ public class Recorder {
         final List<Recording.Sound> sounds = new ArrayList<>();
         int soundTick = -1;
         int soundsThisTick;
-        // Speaker UUID to frames, filled from the voice chat thread
-        final Map<UUID, List<Recording.VoiceFrame>> voices = new LinkedHashMap<>();
+        // Songs and disc loops running now, by what plays them, to their key (negative: entity loops use entity ids)
+        final Map<Object, Song> running = new HashMap<>();
+        int nextKey = -1;
+        // Speaker (or playing disc) to frames, filled from the voice chat threads
+        final Map<UUID, List<VoiceBridge.Heard>> voices = new LinkedHashMap<>();
         int voiceFrames;
         long voiceBytes;
 
@@ -66,10 +75,6 @@ public class Recorder {
             lastSeenTick = tick;
         }
 
-        boolean inRange(ServerLevel level, double x, double y, double z) {
-            return inRange(level, x, y, z, DiscConfig.config.recordRange);
-        }
-
         // Room for one more sound this tick (and in the whole recording)
         boolean roomFor(int tick) {
             if (sounds.size() >= MAX_SOUNDS) {
@@ -82,9 +87,18 @@ public class Recorder {
             return soundsThisTick++ < MAX_SOUNDS_PER_TICK;
         }
 
-        boolean inRange(ServerLevel level, double x, double y, double z, double range) {
+        // Blocks from the recorder's ears, infinite in another dimension
+        double distance(Level level, double x, double y, double z) {
             ServerPlayer p = player;
-            return p.level() == level && p.distanceToSqr(x, y, z) <= range * range;
+            return p.level() == level ? Math.sqrt(p.getEyePosition().distanceToSqr(x, y, z)) : Double.POSITIVE_INFINITY;
+        }
+
+        void add(int delayTicks, byte kind, String id, float gain, float pitch, long seed, int key, int lengthTicks) {
+            int tick = server.getTickCount();
+            // Stops are always kept: without them a loop would play on
+            if (kind == Recording.KIND_STOP ? sounds.size() < MAX_SOUNDS : gain >= Mic.SILENT && roomFor(tick)) {
+                sounds.add(new Recording.Sound(tick - startTick + delayTicks, kind, id, gain, pitch, seed, key, lengthTicks));
+            }
         }
 
         public ServerPlayer player() {
@@ -131,19 +145,18 @@ public class Recorder {
             return;
         }
         int lengthTicks = server.getTickCount() - session.startTick;
-        List<List<Recording.VoiceFrame>> voices;
+        List<List<VoiceBridge.Heard>> voices = new ArrayList<>();
         synchronized (session) {
-            voices = new ArrayList<>(session.voices.values());
+            session.voices.values().forEach(frames -> voices.add(new ArrayList<>(frames)));
         }
         // Delayed sounds (firework twinkles) were added out of order; drop any planned past the end
         List<Recording.Sound> sounds = new ArrayList<>(session.sounds);
         sounds.removeIf(sound -> sound.tick() > lengthTicks);
         sounds.sort(java.util.Comparator.comparingInt(Recording.Sound::tick));
-        Recording recording = new Recording(session.id, session.playerName, lengthTicks, sounds, voices);
         ServerPlayer player = session.player;
         boolean online = server.getPlayerList().getPlayer(session.playerId) == player && !player.isRemoved();
         ItemStack disc = online ? findDisc(player, session.id) : null;
-        if (recording.isEmpty()) {
+        if (sounds.isEmpty() && voices.isEmpty()) {
             if (disc != null) {
                 DiscItem.setBlank(disc);
             } else if (online) {
@@ -154,7 +167,8 @@ public class Recorder {
             }
             return;
         }
-        RecordingStore.save(recording);
+        RecordingStore.save(session.id, new Recording.Header(session.playerName, lengthTicks),
+            () -> new Recording(session.id, session.playerName, lengthTicks, sounds, VoiceBridge.mix(voices)));
         PandaRecordableDiscs.LOGGER.info("{} recorded disc {}: {}, {} sounds, {} voice frames from {} speakers", session.playerName,
             session.id, DiscItem.formatLength(lengthTicks), sounds.size(), session.voiceFrames, voices.size());
         if (disc != null) {
@@ -217,11 +231,13 @@ public class Recorder {
                 stop(session);
                 continue;
             }
+            leaveSongs(session);
             ClientSounds.tick(session, current);
             if ((tick - session.startTick) % 20 == 0) {
                 current.sendOverlayMessage(Component.literal("Recording " + DiscItem.formatLength(tick - session.startTick)).withStyle(ChatFormatting.RED));
                 if (DiscConfig.config.notifyNearby) {
-                    double range = DiscConfig.config.recordRange;
+                    // Anyone whose voice could end up on the disc
+                    double range = VoiceBridge.range();
                     Component notice = Component.literal(session.playerName + " is recording nearby").withStyle(ChatFormatting.RED);
                     for (ServerPlayer other : current.level().players()) {
                         if (other != current && other.distanceToSqr(current) <= range * range) {
@@ -233,15 +249,10 @@ public class Recorder {
         }
     }
 
-    // Level events the client turns into sounds only; jukebox songs, portals and boss sounds are left out
-    private static boolean isSoundLevelEvent(int type) {
-        return type >= 1000 && type <= 1054 && type != 1010 && type != 1011 && type != 1023 && type != 1028
-            && type != 1032 && type != 1038;
-    }
-
     public static void captureSound(ServerLevel level, double x, double y, double z, Holder<SoundEvent> sound, float volume,
                                     float pitch, long seed) {
-        captureSound(level, x, y, z, sound, volume, pitch, seed, DiscConfig.config.recordRange, 0);
+        // The server sends a sound no further than this
+        captureSound(level, x, y, z, sound, volume, pitch, seed, sound.value().getRange(volume), 0);
     }
 
     public static void captureSound(ServerLevel level, double x, double y, double z, Holder<SoundEvent> sound, float volume,
@@ -249,23 +260,32 @@ public class Recorder {
         if (SESSIONS.isEmpty()) {
             return;
         }
-        SoundEvent event = sound.value();
-        String id = sound.unwrapKey().map(key -> key.identifier().toString()).orElse(event.location().toString());
-        float fixedRange = event.fixedRange().orElse(Float.NaN);
+        String id = id(sound);
         Session only = ClientSounds.listener;
         for (Session session : SESSIONS.values()) {
             if (only != null && session != only) {
                 continue;
             }
-            if (session.inRange(level, x, y, z, range) && session.roomFor(level.getServer().getTickCount())) {
-                Vec3 at = session.player.position();
-                session.sounds.add(new Recording.Sound(level.getServer().getTickCount() - session.startTick + delayTicks, Recording.KIND_SOUND,
-                    id, fixedRange, (float) (x - at.x), (float) (y - at.y), (float) (z - at.z), volume, pitch, seed, 0, 0));
+            double distance = session.distance(level, x, y, z);
+            if (distance <= range) {
+                session.add(delayTicks, Recording.KIND_SOUND, id, Mic.hear(id, volume, distance), pitch, seed, 0, 0);
             }
         }
     }
 
-    // A sound only clients make (see ClientSounds)
+    // A sound every player hears at this distance, wherever they are
+    public static void captureEverywhere(ServerLevel level, SoundEvent sound, float volume, double distance) {
+        String id = sound.location().toString();
+        for (Session session : SESSIONS.values()) {
+            session.add(0, Recording.KIND_SOUND, id, Mic.hear(id, volume, distance), 1, level.getRandom().nextLong(), 0, 0);
+        }
+    }
+
+    private static String id(Holder<SoundEvent> sound) {
+        return sound.value().location().toString();
+    }
+
+    // A sound only clients make (see ClientSounds), from as far as they get told about it
     public static void captureLocalSound(ServerLevel level, double x, double y, double z, SoundEvent sound, float volume, float pitch,
                                          double range, int delayTicks) {
         captureSound(level, x, y, z, BuiltInRegistries.SOUND_EVENT.wrapAsHolder(sound), volume, pitch, level.getRandom().nextLong(), range,
@@ -275,32 +295,102 @@ public class Recorder {
     // A looping sound starting: key tells loops apart, lengthTicks is how long its file plays
     public static void captureLoop(ServerLevel level, double x, double y, double z, SoundEvent sound, float volume, float pitch, int key,
                                    int lengthTicks) {
-        String id = BuiltInRegistries.SOUND_EVENT.wrapAsHolder(sound).unwrapKey().map(k -> k.identifier().toString())
-            .orElse(sound.location().toString());
+        String id = sound.location().toString();
         for (Session session : SESSIONS.values()) {
-            if (session.inRange(level, x, y, z) && session.roomFor(level.getServer().getTickCount())) {
-                Vec3 at = session.player.position();
-                session.sounds.add(new Recording.Sound(level.getServer().getTickCount() - session.startTick, Recording.KIND_LOOP, id, Float.NaN,
-                    (float) (x - at.x), (float) (y - at.y), (float) (z - at.z), volume, pitch, level.getRandom().nextLong(), key, lengthTicks));
-            }
+            session.add(0, Recording.KIND_LOOP, id, Mic.hear(id, volume, session.distance(level, x, y, z)), pitch, level.getRandom().nextLong(),
+                key, lengthTicks);
         }
     }
 
     // A loop cut off early; recordings that never heard it start ignore it
     public static void captureLoopStop(ServerLevel level, SoundEvent sound, int key) {
-        String id = BuiltInRegistries.SOUND_EVENT.wrapAsHolder(sound).unwrapKey().map(k -> k.identifier().toString())
-            .orElse(sound.location().toString());
         for (Session session : SESSIONS.values()) {
-            if (session.sounds.size() < MAX_SOUNDS && session.player.level() == level) {
-                session.sounds.add(new Recording.Sound(level.getServer().getTickCount() - session.startTick, Recording.KIND_LOOP_STOP, id,
-                    Float.NaN, 0, 0, 0, 0, 0, 0, key, 0));
+            if (session.player.level() == level) {
+                session.add(0, Recording.KIND_STOP, sound.location().toString(), 0, 0, 0, key, 0);
             }
         }
     }
 
-    // Loud sounds (thunder, fireworks) are heard from far away: capture them as far as they carry
-    public static double audibleRange(SoundEvent sound, float volume) {
-        return Math.max(DiscConfig.config.recordRange, sound.getRange(volume));
+    // A vanilla disc starting in a jukebox. Clients can only play a song from its start, so one already running can't be picked up
+    private static void captureSong(ServerLevel level, BlockPos pos, int songId) {
+        stopSong(level, pos);
+        JukeboxSong song = level.registryAccess().lookupOrThrow(Registries.JUKEBOX_SONG).byId(songId);
+        if (song == null) {
+            return;
+        }
+        String id = id(song.soundEvent());
+        Vec3 center = Vec3.atCenterOf(pos);
+        for (Session session : SESSIONS.values()) {
+            // Jukebox songs play at volume 4
+            float gain = Mic.hear(id, 4, session.distance(level, center.x, center.y, center.z));
+            start(session, new JukeboxKey(level, pos.immutable()), Recording.KIND_SONG, id, gain, 1, 0, song.lengthInTicks(), level, center);
+        }
+    }
+
+    private record JukeboxKey(Level level, BlockPos pos) {
+    }
+
+    private static void stopSong(ServerLevel level, BlockPos pos) {
+        for (Session session : SESSIONS.values()) {
+            stop(session, new JukeboxKey(level, pos));
+        }
+    }
+
+    private static void start(Session session, Object source, byte kind, String id, float gain, float pitch, long seed, int lengthTicks,
+                              Level level, Vec3 pos) {
+        if (gain < Mic.SILENT) {
+            return;
+        }
+        Song song = session.running.get(source);
+        if (song == null) {
+            song = new Song(session.nextKey--, id, level, pos);
+            session.running.put(source, song);
+        }
+        session.add(0, kind, id, gain, pitch, seed, song.key(), lengthTicks);
+    }
+
+    private static void stop(Session session, Object source) {
+        Song song = session.running.remove(source);
+        if (song != null) {
+            session.add(0, Recording.KIND_STOP, song.id(), 0, 0, 0, song.key(), 0);
+        }
+    }
+
+    // Walked out of a song's range: it ends there on the disc too
+    private static void leaveSongs(Session session) {
+        for (Map.Entry<Object, Song> entry : new ArrayList<>(session.running.entrySet())) {
+            Song song = entry.getValue();
+            if (session.distance(song.level(), song.pos().x, song.pos().y, song.pos().z) > Mic.JUKEBOX_RANGE) {
+                stop(session, entry.getKey());
+            }
+        }
+    }
+
+    private record DiscKey(Playback playback, int key) {
+    }
+
+    // A recorded disc playing near a recorder, with the loudness each sound has on it
+    public static void captureDisc(Playback playback, ServerLevel level, Vec3 center, Recording.Sound sound) {
+        for (Session session : SESSIONS.values()) {
+            float gain = Mic.fade(sound.gain(), session.distance(level, center.x, center.y, center.z), Mic.JUKEBOX_RANGE);
+            switch (sound.kind()) {
+                case Recording.KIND_SOUND -> session.add(0, sound.kind(), sound.id(), gain, sound.pitch(), sound.seed(), 0, 0);
+                case Recording.KIND_STOP -> stop(session, new DiscKey(playback, sound.key()));
+                default -> start(session, new DiscKey(playback, sound.key()), sound.kind(), sound.id(), gain, sound.pitch(), sound.seed(),
+                    sound.lengthTicks(), level, center);
+            }
+        }
+    }
+
+    // That disc ended or was taken out
+    public static void captureDiscEnd(Playback playback) {
+        for (Session session : SESSIONS.values()) {
+            for (Object source : new ArrayList<>(session.running.keySet())) {
+                if (source instanceof DiscKey key && key.playback() == playback) {
+                    stop(session, source);
+                }
+            }
+        }
     }
 
     public static Iterable<Session> sessions() {
@@ -311,50 +401,30 @@ public class Recorder {
         if (SESSIONS.isEmpty()) {
             return;
         }
-        if (type == 2001) {
-            // Block broken: keep its sound, as the client would play it, without the particles
-            BlockState state = Block.stateById(data);
-            if (!state.isAir()) {
-                SoundType soundType = state.getSoundType();
-                captureSound(level, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5,
-                    BuiltInRegistries.SOUND_EVENT.wrapAsHolder(soundType.getBreakSound()), (soundType.getVolume() + 1.0F) / 2.0F,
-                    soundType.getPitch() * 0.8F, level.getRandom().nextLong());
-            }
-            return;
-        }
-        if (!isSoundLevelEvent(type)) {
-            return;
-        }
-        for (Session session : SESSIONS.values()) {
-            if (session.inRange(level, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) && session.roomFor(level.getServer().getTickCount())) {
-                Vec3 at = session.player.position();
-                session.sounds.add(new Recording.Sound(level.getServer().getTickCount() - session.startTick, Recording.KIND_LEVEL_EVENT, null,
-                    Float.NaN, (float) (pos.getX() + 0.5 - at.x), (float) (pos.getY() + 0.5 - at.y), (float) (pos.getZ() + 0.5 - at.z),
-                    0, 0, 0, type, data));
-            }
+        switch (type) {
+            case 1010 -> captureSong(level, pos, data);
+            case 1011 -> stopSong(level, pos);
+            default -> LevelEventSounds.capture(level, type, pos, data);
         }
     }
 
-    // Called from the voice chat thread
-    public static void captureVoice(ServerPlayer speaker, byte[] opus) {
+    // Called from the voice chat threads: source is the speaker, or the jukebox playing a voiced disc
+    public static void captureVoice(UUID source, Level level, Vec3 pos, double range, byte[] opus) {
         if (SESSIONS.isEmpty() || !DiscConfig.config.recordVoice) {
             return;
         }
         long now = System.nanoTime();
-        int maxMs = DiscConfig.config.maxRecordingSeconds * 1000;
         for (Session session : SESSIONS.values()) {
-            if (!(speaker.level() instanceof ServerLevel level) || !session.inRange(level, speaker.getX(), speaker.getY(), speaker.getZ())) {
-                continue;
-            }
+            float gain = Mic.fade(1, session.distance(level, pos.x, pos.y, pos.z), range);
             int ms = (int) ((now - session.startNanos) / 1_000_000L);
-            if (ms > maxMs || session.voiceBytes >= ((long) DiscConfig.config.maxVoiceMegabytes << 20)) {
+            if (gain < Mic.SILENT || ms > DiscConfig.config.maxRecordingSeconds * 1000) {
                 continue;
             }
-            Vec3 at = session.player.position();
-            Recording.VoiceFrame frame = new Recording.VoiceFrame(ms, (float) (speaker.getX() - at.x),
-                (float) (speaker.getEyeY() - at.y), (float) (speaker.getZ() - at.z), opus.clone());
             synchronized (session) {
-                session.voices.computeIfAbsent(speaker.getUUID(), k -> new ArrayList<>()).add(frame);
+                if (session.voiceBytes >= ((long) DiscConfig.config.maxVoiceMegabytes << 20)) {
+                    continue;
+                }
+                session.voices.computeIfAbsent(source, k -> new ArrayList<>()).add(new VoiceBridge.Heard(ms, gain, opus));
                 session.voiceFrames++;
                 session.voiceBytes += Recording.FRAME_OVERHEAD + opus.length;
             }

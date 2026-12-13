@@ -33,6 +33,9 @@ public class ClientSounds {
 
     // The client's default rain radius (Video Settings, Weather Radius)
     private static final int WEATHER_RADIUS = 10;
+    // How far clients are told about these: no less than any of them carries
+    private static final double NEARBY = 64;
+    private static final double LIGHTNING = 256;
 
     public static void tick(Recorder.Session session, ServerPlayer player) {
         if (!(player.level() instanceof ServerLevel level)) {
@@ -77,9 +80,9 @@ public class ClientSounds {
             session.rainSoundTime = 0;
             double x = rainPos.getX() + 0.5, y = rainPos.getY() + 0.5, z = rainPos.getZ() + 0.5;
             if (rainPos.getY() > camera.getY() + 1 && level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING, camera).getY() > Mth.floor(camera.getY())) {
-                Recorder.captureLocalSound(level, x, y, z, SoundEvents.WEATHER_RAIN_ABOVE, 0.1F, 0.5F, DiscConfig.config.recordRange, 0);
+                Recorder.captureLocalSound(level, x, y, z, SoundEvents.WEATHER_RAIN_ABOVE, 0.1F, 0.5F, NEARBY, 0);
             } else {
-                Recorder.captureLocalSound(level, x, y, z, SoundEvents.WEATHER_RAIN, 0.2F, 1.0F, DiscConfig.config.recordRange, 0);
+                Recorder.captureLocalSound(level, x, y, z, SoundEvents.WEATHER_RAIN, 0.2F, 1.0F, NEARBY, 0);
             }
         }
     }
@@ -91,15 +94,15 @@ public class ClientSounds {
         }
         RandomSource random = level.getRandom();
         Recorder.captureLocalSound(level, bolt.getX(), bolt.getY(), bolt.getZ(), SoundEvents.LIGHTNING_BOLT_THUNDER, 10000.0F,
-            0.8F + random.nextFloat() * 0.2F, Recorder.audibleRange(SoundEvents.LIGHTNING_BOLT_THUNDER, 10000.0F), 0);
+            0.8F + random.nextFloat() * 0.2F, LIGHTNING, 0);
         Recorder.captureLocalSound(level, bolt.getX(), bolt.getY(), bolt.getZ(), SoundEvents.LIGHTNING_BOLT_IMPACT, 2.0F,
-            0.5F + random.nextFloat() * 0.2F, Recorder.audibleRange(SoundEvents.LIGHTNING_BOLT_IMPACT, 2.0F), 0);
+            0.5F + random.nextFloat() * 0.2F, LIGHTNING, 0);
     }
 
     // Entity events whose sound the client plays (ClientPacketListener / handleEntityEvent)
     public static void entityEvent(ServerLevel level, Entity entity, byte event) {
         RandomSource random = level.getRandom();
-        double range = DiscConfig.config.recordRange;
+        double range = NEARBY;
         if (event == EntityEvent.PROTECTED_FROM_DEATH && entity instanceof LivingEntity) {
             Recorder.captureLocalSound(level, entity.getX(), entity.getY(), entity.getZ(), SoundEvents.TOTEM_USE, 1.0F, 1.0F, range, 0);
         } else if (event == EntityEvent.FIREWORKS_EXPLODE && entity instanceof FireworkRocketEntity rocket && !rocket.isSilent()) {
@@ -134,11 +137,11 @@ public class ClientSounds {
                 : (far ? SoundEvents.FIREWORK_ROCKET_BLAST_FAR : SoundEvents.FIREWORK_ROCKET_BLAST);
             listener = session;
             try {
-                Recorder.captureLocalSound(level, x, y, z, blast, 20.0F, 0.95F + random.nextFloat() * 0.1F, Recorder.audibleRange(blast, 20.0F), 0);
+                Recorder.captureLocalSound(level, x, y, z, blast, 20.0F, 0.95F + random.nextFloat() * 0.1F, NEARBY, 0);
                 if (twinkle) {
                     SoundEvent sound = far ? SoundEvents.FIREWORK_ROCKET_TWINKLE_FAR : SoundEvents.FIREWORK_ROCKET_TWINKLE;
                     int lifetime = explosions.size() * 2 - 1 + 15;
-                    Recorder.captureLocalSound(level, x, y, z, sound, 20.0F, 0.9F + random.nextFloat() * 0.15F, Recorder.audibleRange(sound, 20.0F),
+                    Recorder.captureLocalSound(level, x, y, z, sound, 20.0F, 0.9F + random.nextFloat() * 0.15F, NEARBY,
                         lifetime + 1);
                 }
             } finally {
@@ -154,7 +157,7 @@ public class ClientSounds {
             return;
         }
         Recorder.captureSound(level, owner.getX(), owner.getY(), owner.getZ(), sound, 0.8F, 0.8F + level.getRandom().nextFloat() * 0.4F,
-            level.getRandom().nextLong());
+            level.getRandom().nextLong(), NEARBY, 0);
     }
 
     // ClientPacketListener.handleTakeItemEntity: the pickup pop
@@ -163,7 +166,7 @@ public class ClientSounds {
             return;
         }
         RandomSource random = level.getRandom();
-        double range = DiscConfig.config.recordRange;
+        double range = NEARBY;
         if (taken instanceof ExperienceOrb) {
             Recorder.captureLocalSound(level, taken.getX(), taken.getY(), taken.getZ(), SoundEvents.EXPERIENCE_ORB_PICKUP, 0.1F,
                 (random.nextFloat() - random.nextFloat()) * 0.35F + 0.9F, range, 0);

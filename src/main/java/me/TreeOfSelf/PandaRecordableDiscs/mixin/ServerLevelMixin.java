@@ -1,6 +1,7 @@
 package me.TreeOfSelf.PandaRecordableDiscs.mixin;
 
 import me.TreeOfSelf.PandaRecordableDiscs.ClientSounds;
+import me.TreeOfSelf.PandaRecordableDiscs.LevelEventSounds;
 import me.TreeOfSelf.PandaRecordableDiscs.Recorder;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
@@ -13,6 +14,7 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.ExplosionDamageCalculator;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.core.particles.ExplosionParticleInfo;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -37,6 +39,14 @@ public class ServerLevelMixin {
     @Inject(method = "levelEvent", at = @At("HEAD"))
     private void pandaRecordableDiscs$levelEvent(Entity source, int type, BlockPos pos, int data, CallbackInfo ci) {
         Recorder.captureLevelEvent((ServerLevel) (Object) this, type, pos, data);
+    }
+
+    @Inject(method = "globalLevelEvent", at = @At("HEAD"))
+    private void pandaRecordableDiscs$globalLevelEvent(int type, BlockPos pos, int data, CallbackInfo ci) {
+        ServerLevel level = (ServerLevel) (Object) this;
+        if (level.getGameRules().get(GameRules.GLOBAL_SOUND_EVENTS)) {
+            LevelEventSounds.captureGlobal(level, type);
+        }
     }
 
     @Inject(method = "broadcastEntityEvent", at = @At("HEAD"))

@@ -14,23 +14,24 @@ import java.util.UUID;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
-// Sounds timed in ticks, voice in ms; positions are offsets from the recorder, replayed from the jukebox
+// What the recorder heard: every sound with its loudness there, and all voices mixed into one track
 public class Recording {
     private static final int MAGIC = 0x50524443; // PRDC
-    private static final int VERSION = 2;
+    private static final int VERSION = 3;
 
     public static final byte KIND_SOUND = 0;
-    public static final byte KIND_LEVEL_EVENT = 1;
-    // A loop starting: levelEvent is its key, levelEventData how many ticks its file lasts
-    public static final byte KIND_LOOP = 2;
-    // That loop being cut off early: id is its sound, levelEvent its key
-    public static final byte KIND_LOOP_STOP = 3;
+    // A loop starting: key tells loops apart, lengthTicks is how long its file plays
+    public static final byte KIND_LOOP = 1;
+    // A loop or song being cut off early
+    public static final byte KIND_STOP = 2;
+    // A vanilla disc starting: like a loop that is never restarted
+    public static final byte KIND_SONG = 3;
 
-    public record Sound(int tick, byte kind, String id, float fixedRange, float dx, float dy, float dz, float volume, float pitch,
-                        long seed, int levelEvent, int levelEventData) {
+    // gain: loudness at the recorder, 0 to 1
+    public record Sound(int tick, byte kind, String id, float gain, float pitch, long seed, int key, int lengthTicks) {
     }
 
-    public record VoiceFrame(int ms, float dx, float dy, float dz, byte[] opus) {
+    public record VoiceFrame(int ms, byte[] opus) {
     }
 
     public record Header(String author, int lengthTicks) {
@@ -40,42 +41,30 @@ public class Recording {
     public final String author;
     public final int lengthTicks;
     public final List<Sound> sounds;
-    // One list per speaker, in order: each speaker needs its own Opus decoder on playback
-    public final List<List<VoiceFrame>> voices;
+    public final List<VoiceFrame> voice;
 
-    public Recording(UUID id, String author, int lengthTicks, List<Sound> sounds, List<List<VoiceFrame>> voices) {
+    public Recording(UUID id, String author, int lengthTicks, List<Sound> sounds, List<VoiceFrame> voice) {
         this.id = id;
         this.author = author;
         this.lengthTicks = lengthTicks;
         this.sounds = sounds;
-        this.voices = voices;
+        this.voice = voice;
     }
 
     // Rough heap cost of one voice frame besides its Opus bytes
     public static final int FRAME_OVERHEAD = 64;
 
     public long estimatedBytes() {
-        long bytes = sounds.size() * 120L;
-        for (List<VoiceFrame> voice : voices) {
-            for (VoiceFrame frame : voice) {
-                bytes += FRAME_OVERHEAD + frame.opus().length;
-            }
+        long bytes = sounds.size() * 80L;
+        for (VoiceFrame frame : voice) {
+            bytes += FRAME_OVERHEAD + frame.opus().length;
         }
         return bytes;
     }
 
-    public boolean isEmpty() {
-        return sounds.isEmpty() && voices.isEmpty();
-    }
-
     public int lengthMs() {
         int ms = lengthTicks * 50;
-        for (List<VoiceFrame> voice : voices) {
-            if (!voice.isEmpty()) {
-                ms = Math.max(ms, voice.getLast().ms() + 20);
-            }
-        }
-        return ms;
+        return voice.isEmpty() ? ms : Math.max(ms, voice.getLast().ms() + 20);
     }
 
     public void write(Path file) throws IOException {
@@ -90,35 +79,22 @@ public class Recording {
             for (Sound s : sounds) {
                 out.writeInt(s.tick());
                 out.writeByte(s.kind());
-                out.writeFloat(s.dx());
-                out.writeFloat(s.dy());
-                out.writeFloat(s.dz());
-                if (s.kind() == KIND_SOUND || s.kind() == KIND_LOOP) {
-                    out.writeUTF(s.id());
-                    out.writeFloat(s.fixedRange());
-                    out.writeFloat(s.volume());
+                out.writeUTF(s.id());
+                if (s.kind() != KIND_STOP) {
+                    out.writeFloat(s.gain());
                     out.writeFloat(s.pitch());
                     out.writeLong(s.seed());
                 }
-                if (s.kind() == KIND_LOOP_STOP) {
-                    out.writeUTF(s.id());
-                }
                 if (s.kind() != KIND_SOUND) {
-                    out.writeInt(s.levelEvent());
-                    out.writeInt(s.levelEventData());
+                    out.writeInt(s.key());
+                    out.writeInt(s.lengthTicks());
                 }
             }
-            out.writeInt(voices.size());
-            for (List<VoiceFrame> voice : voices) {
-                out.writeInt(voice.size());
-                for (VoiceFrame f : voice) {
-                    out.writeInt(f.ms());
-                    out.writeFloat(f.dx());
-                    out.writeFloat(f.dy());
-                    out.writeFloat(f.dz());
-                    out.writeShort(f.opus().length);
-                    out.write(f.opus());
-                }
+            out.writeInt(voice.size());
+            for (VoiceFrame f : voice) {
+                out.writeInt(f.ms());
+                out.writeShort(f.opus().length);
+                out.write(f.opus());
             }
         }
         Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
@@ -126,9 +102,7 @@ public class Recording {
 
     private static DataInputStream open(Path file) throws IOException {
         DataInputStream in = new DataInputStream(new BufferedInputStream(new GZIPInputStream(Files.newInputStream(file))));
-        // Version 1 files only differ by not having loops
-        int version;
-        if (in.readInt() != MAGIC || (version = in.readInt()) < 1 || version > VERSION) {
+        if (in.readInt() != MAGIC || in.readInt() != VERSION) {
             in.close();
             throw new IOException("Not a recording: " + file);
         }
@@ -152,42 +126,30 @@ public class Recording {
             for (int i = 0; i < soundCount; i++) {
                 int tick = in.readInt();
                 byte kind = in.readByte();
-                float dx = in.readFloat(), dy = in.readFloat(), dz = in.readFloat();
-                String soundId = null;
-                float range = Float.NaN, volume = 0, pitch = 0;
+                String soundId = ids.computeIfAbsent(in.readUTF(), k -> k);
+                float gain = 0, pitch = 0;
                 long seed = 0;
-                int type = 0, data = 0;
-                if (kind == KIND_SOUND || kind == KIND_LOOP) {
-                    soundId = ids.computeIfAbsent(in.readUTF(), k -> k);
-                    range = in.readFloat();
-                    volume = in.readFloat();
+                int key = 0, length = 0;
+                if (kind != KIND_STOP) {
+                    gain = in.readFloat();
                     pitch = in.readFloat();
                     seed = in.readLong();
                 }
-                if (kind == KIND_LOOP_STOP) {
-                    soundId = ids.computeIfAbsent(in.readUTF(), k -> k);
-                }
                 if (kind != KIND_SOUND) {
-                    type = in.readInt();
-                    data = in.readInt();
+                    key = in.readInt();
+                    length = in.readInt();
                 }
-                sounds.add(new Sound(tick, kind, soundId, range, dx, dy, dz, volume, pitch, seed, type, data));
+                sounds.add(new Sound(tick, kind, soundId, gain, pitch, seed, key, length));
             }
-            int voiceCount = in.readInt();
-            List<List<VoiceFrame>> voices = new ArrayList<>(voiceCount);
-            for (int v = 0; v < voiceCount; v++) {
-                int frameCount = in.readInt();
-                List<VoiceFrame> frames = new ArrayList<>(frameCount);
-                for (int i = 0; i < frameCount; i++) {
-                    int ms = in.readInt();
-                    float dx = in.readFloat(), dy = in.readFloat(), dz = in.readFloat();
-                    byte[] opus = new byte[in.readUnsignedShort()];
-                    in.readFully(opus);
-                    frames.add(new VoiceFrame(ms, dx, dy, dz, opus));
-                }
-                voices.add(frames);
+            int frameCount = in.readInt();
+            List<VoiceFrame> voice = new ArrayList<>(frameCount);
+            for (int i = 0; i < frameCount; i++) {
+                int ms = in.readInt();
+                byte[] opus = new byte[in.readUnsignedShort()];
+                in.readFully(opus);
+                voice.add(new VoiceFrame(ms, opus));
             }
-            return new Recording(id, author, lengthTicks, sounds, voices);
+            return new Recording(id, author, lengthTicks, sounds, voice);
         }
     }
 }

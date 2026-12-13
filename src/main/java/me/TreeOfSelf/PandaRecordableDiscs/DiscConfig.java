@@ -16,7 +16,6 @@ public class DiscConfig {
     public static ConfigData config = new ConfigData();
 
     public static class ConfigData {
-        public double recordRange = 16;
         public int maxRecordingSeconds = 600;
         public int maxVoiceMegabytes = 64;
         public boolean recordVoice = true;

@@ -9,20 +9,28 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 // world/panda-recordable-discs/<id>.rec, gzip; copies of a disc share one file
 public class RecordingStore {
     private static final long CACHE_BYTES = 256L << 20;
     private static Path dir;
+    private static ExecutorService reader;
     private static ExecutorService writer;
-    // Most recently used recordings, including ones still being written
+    // Most recently used recordings
     private static final LinkedHashMap<UUID, Recording> CACHE = new LinkedHashMap<>(16, 0.75f, true);
     private static final Map<UUID, Long> SIZES = new java.util.HashMap<>();
     private static long cachedBytes;
-    private static final Map<UUID, Recording> PENDING = new LinkedHashMap<>();
+
+    // Recordings whose voices are still being mixed or written
+    private record Pending(Recording.Header header, CompletableFuture<Recording> recording) {
+    }
+
+    private static final Map<UUID, Pending> PENDING = new java.util.HashMap<>();
 
     // The newest recording always stays, however big
     private static synchronized void cache(Recording recording) {
@@ -39,18 +47,26 @@ public class RecordingStore {
 
     public static void start(MinecraftServer server) {
         dir = server.getWorldPath(LevelResource.ROOT).resolve("panda-recordable-discs");
-        writer = Executors.newSingleThreadExecutor(r -> {
-            Thread t = new Thread(r, "PandaRecordableDiscs writer");
+        reader = thread("reader");
+        writer = thread("writer");
+    }
+
+    private static ExecutorService thread(String name) {
+        return Executors.newSingleThreadExecutor(r -> {
+            Thread t = new Thread(r, "PandaRecordableDiscs " + name);
             t.setDaemon(true);
             return t;
         });
     }
 
     public static void stop() {
+        if (reader != null) {
+            reader.shutdown();
+        }
         if (writer != null) {
             writer.shutdown();
             try {
-                writer.awaitTermination(30, TimeUnit.SECONDS);
+                writer.awaitTermination(60, TimeUnit.SECONDS);
             } catch (InterruptedException ignored) {
             }
         }
@@ -60,62 +76,60 @@ public class RecordingStore {
         return dir.resolve(id + ".rec");
     }
 
-    public static synchronized void save(Recording recording) {
-        cache(recording);
-        PENDING.put(recording.id, recording);
+    // Mixing the voices takes a moment, so finish runs off the server thread
+    public static synchronized void save(UUID id, Recording.Header header, Supplier<Recording> finish) {
+        CompletableFuture<Recording> future = new CompletableFuture<>();
+        PENDING.put(id, new Pending(header, future));
         writer.execute(() -> {
+            Recording recording = null;
             try {
-                recording.write(file(recording.id));
-            } catch (IOException e) {
-                PandaRecordableDiscs.LOGGER.error("Could not save recording {}", recording.id, e);
+                recording = finish.get();
+                recording.write(file(id));
+            } catch (IOException | RuntimeException | LinkageError e) {
+                PandaRecordableDiscs.LOGGER.error("Could not save recording {}", id, e);
             }
             synchronized (RecordingStore.class) {
-                PENDING.remove(recording.id);
+                if (recording != null) {
+                    cache(recording);
+                }
+                PENDING.remove(id);
             }
+            future.complete(recording);
         });
     }
 
-    private static final Map<UUID, java.util.concurrent.CompletableFuture<Recording>> LOADING = new java.util.HashMap<>();
+    private static final Map<UUID, CompletableFuture<Recording>> LOADING = new java.util.HashMap<>();
 
-    // Read on the writer thread so hopper clocks can't stall the server; null if missing or unreadable
-    public static synchronized java.util.concurrent.CompletableFuture<Recording> load(UUID id) {
+    // Read off the server thread so hopper clocks can't stall the server; null if missing or unreadable
+    public static synchronized CompletableFuture<Recording> load(UUID id) {
         Recording cached = CACHE.get(id);
-        if (cached == null) {
-            cached = PENDING.get(id);
-        }
         if (cached != null) {
-            return java.util.concurrent.CompletableFuture.completedFuture(cached);
+            return CompletableFuture.completedFuture(cached);
         }
-        return LOADING.computeIfAbsent(id, key -> java.util.concurrent.CompletableFuture.supplyAsync(() -> {
-            Recording recording = get(key);
+        Pending pending = PENDING.get(id);
+        if (pending != null) {
+            return pending.recording();
+        }
+        return LOADING.computeIfAbsent(id, key -> CompletableFuture.supplyAsync(() -> {
+            Recording recording = read(key);
             synchronized (RecordingStore.class) {
+                if (recording != null) {
+                    cache(recording);
+                }
                 LOADING.remove(key);
             }
             return recording;
-        }, writer));
+        }, reader));
     }
 
-    private static Recording get(UUID id) {
-        synchronized (RecordingStore.class) {
-            Recording recording = CACHE.get(id);
-            if (recording == null) {
-                recording = PENDING.get(id);
-            }
-            if (recording != null) {
-                return recording;
-            }
-        }
+    private static Recording read(UUID id) {
         Path file = file(id);
         if (!Files.exists(file)) {
             return null;
         }
         try {
-            Recording recording = Recording.read(id, file);
-            synchronized (RecordingStore.class) {
-                cache(recording);
-            }
-            return recording;
-        } catch (IOException e) {
+            return Recording.read(id, file);
+        } catch (IOException | RuntimeException e) {
             PandaRecordableDiscs.LOGGER.error("Could not read recording {}", id, e);
             return null;
         }
@@ -123,11 +137,12 @@ public class RecordingStore {
 
     public static synchronized Recording.Header header(UUID id) {
         Recording recording = CACHE.get(id);
-        if (recording == null) {
-            recording = PENDING.get(id);
-        }
         if (recording != null) {
             return new Recording.Header(recording.author, recording.lengthTicks);
+        }
+        Pending pending = PENDING.get(id);
+        if (pending != null) {
+            return pending.header();
         }
         Path file = file(id);
         if (!Files.exists(file)) {
