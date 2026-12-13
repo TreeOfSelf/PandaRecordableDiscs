@@ -46,6 +46,35 @@ public class SkinMenu {
         return name.toString();
     }
 
+    /**
+     * Opens a few ticks later: opened in the same tick as the click that stopped the recording, a held or repeated
+     * right-click lands on a design straight away.
+     */
+    public static void openSoon(ServerPlayer player, ItemStack disc) {
+        int at = player.level().getServer().getTickCount() + 5;
+        PENDING.add(new Pending(player, disc, at));
+    }
+
+    private record Pending(ServerPlayer player, ItemStack disc, int at) {
+    }
+
+    private static final List<Pending> PENDING = new ArrayList<>();
+
+    public static void tick(net.minecraft.server.MinecraftServer server) {
+        if (PENDING.isEmpty()) {
+            return;
+        }
+        int tick = server.getTickCount();
+        for (Pending pending : new ArrayList<>(PENDING)) {
+            if (tick >= pending.at()) {
+                PENDING.remove(pending);
+                if (!pending.player().isRemoved() && holds(pending.player(), pending.disc())) {
+                    open(pending.player(), pending.disc());
+                }
+            }
+        }
+    }
+
     public static void open(ServerPlayer player, ItemStack disc) {
         List<Item> designs = designs();
         if (designs.isEmpty()) {
@@ -69,8 +98,12 @@ public class SkinMenu {
                 // The disc may have been moved or dropped while the menu was open: only change it if it's still theirs
                 if (holds(player, disc) && DiscItem.state(disc) == DiscItem.State.RECORDED) {
                     DiscItem.setSkin(disc, design);
+                    PandaRecordableDiscs.LOGGER.info("{} set disc {} to the {} design", player.getGameProfile().name(), DiscItem.id(disc),
+                        BuiltInRegistries.ITEM.getKey(design));
                 }
                 g.close();
+                // The menu covered the inventory, so send it whole: the client must not keep showing the old design
+                player.inventoryMenu.sendAllDataToRemote();
             }).build());
         }
         gui.open();

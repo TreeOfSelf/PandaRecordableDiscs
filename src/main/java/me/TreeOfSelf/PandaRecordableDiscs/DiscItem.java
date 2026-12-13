@@ -181,14 +181,16 @@ public class DiscItem extends Item implements PolymerItem {
                 if (session != null) {
                     Recorder.stop(session);
                 }
+                // The disc changed in place: make sure the client sees the recorded disc, not the blank one
+                serverPlayer.inventoryMenu.sendAllDataToRemote();
                 if (state(stack) == State.RECORDED) {
-                    SkinMenu.open(serverPlayer, stack);
+                    SkinMenu.openSoon(serverPlayer, stack);
                 }
                 return InteractionResult.SUCCESS;
             }
             default -> {
                 if (player.isShiftKeyDown()) {
-                    SkinMenu.open(serverPlayer, stack);
+                    SkinMenu.openSoon(serverPlayer, stack);
                     return InteractionResult.SUCCESS;
                 }
                 return InteractionResult.PASS;

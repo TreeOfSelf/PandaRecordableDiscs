@@ -42,6 +42,7 @@ public class PandaRecordableDiscs implements ModInitializer {
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             Recorder.tick(server);
             Playback.tick(server);
+            SkinMenu.tick(server);
         });
     }
 }
