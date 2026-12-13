@@ -10,7 +10,7 @@ Fully server-side: players join with a vanilla client. Built on Polymer, works f
 1. Craft a **Blank Music Disc**: black dye + iron ingot + redstone (shapeless).
 2. Hold it and use it to start recording. The action bar shows the time.
 3. Use it again to stop. It is now a **Recorded Music Disc** with your name and the length on it, and a menu opens to
-   pick which vanilla disc it looks like. The pick is final, and closing the menu keeps the default design.
+   pick which vanilla disc it looks like.
 4. Put it in a jukebox to play it back. Every sound plays at the same spot relative to the jukebox as it was relative
    to you while recording, in the Jukebox/Note Blocks volume slider.
 

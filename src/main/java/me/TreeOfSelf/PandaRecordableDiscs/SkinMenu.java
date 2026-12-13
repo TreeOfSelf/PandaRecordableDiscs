@@ -84,7 +84,7 @@ public class SkinMenu {
                 pick(player, disc, DEFAULT);
             }
         };
-        gui.setTitle(Component.literal("Pick a design (can't be changed later)"));
+        gui.setTitle(Component.literal("Pick a design"));
         for (int i = 0; i < Math.min(designs.size(), rows * 9); i++) {
             Item design = designs.get(i);
             ItemStack icon = new ItemStack(design);
