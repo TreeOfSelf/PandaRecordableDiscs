@@ -1,6 +1,6 @@
 # Panda Recordable Discs
 
-## Idea by THEBOMB73853 and pierkkty
+## Idea by THEBOMB73853
 
 Record the sounds around you onto a music disc, then play it back in any jukebox. Note block songs, mobs, explosions,
 doors, footsteps, and (with Simple Voice Chat) voices.
