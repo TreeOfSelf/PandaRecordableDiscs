@@ -14,7 +14,7 @@ Fully server-side: players join with a vanilla client. Built on Polymer, works f
 4. Put it in a jukebox to play it back. Every sound plays at the same spot relative to the jukebox as it was relative
    to you while recording, in the Jukebox/Note Blocks volume slider.
 
-Copy a disc like a written book: one recorded disc plus up to 8 blank discs in a crafting grid. The original stays.
+Copy a disc like a written book: one recorded disc plus up to 8 blank discs in a crafting grid makes one copy per craft (shift-click to use them all). The original stays. Discs stack to 1 like vanilla discs.
 Rename discs in an anvil.
 
 A recording follows the player who started it and stops when the disc leaves their inventory, when they log off, or

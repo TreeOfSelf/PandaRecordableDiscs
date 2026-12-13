@@ -25,7 +25,7 @@ public class PandaRecordableDiscs implements ModInitializer {
         Identifier discId = Identifier.fromNamespaceAndPath(MOD_ID, "music_disc");
         DISC = Registry.register(BuiltInRegistries.ITEM, discId, new DiscItem(new Item.Properties()
             .setId(ResourceKey.create(Registries.ITEM, discId))
-            .stacksTo(16)
+            .stacksTo(1)
             .rarity(Rarity.UNCOMMON)));
         Registry.register(BuiltInRegistries.RECIPE_SERIALIZER, Identifier.fromNamespaceAndPath(MOD_ID, "disc_copying"), DiscCopyRecipe.SERIALIZER);
 

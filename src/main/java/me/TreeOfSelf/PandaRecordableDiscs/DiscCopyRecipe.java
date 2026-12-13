@@ -52,7 +52,8 @@ public class DiscCopyRecipe extends CustomRecipe {
         for (int slot = 0; slot < input.size(); slot++) {
             ItemStack stack = input.getItem(slot);
             if (DiscItem.state(stack) == DiscItem.State.RECORDED) {
-                return stack.copyWithCount(blanks);
+                // Discs stack to 1: one copy per craft, the other blanks stay in the grid for the next one
+                return stack.copyWithCount(1);
             }
         }
         return ItemStack.EMPTY;
@@ -61,11 +62,17 @@ public class DiscCopyRecipe extends CustomRecipe {
     @Override
     public NonNullList<ItemStack> getRemainingItems(CraftingInput input) {
         NonNullList<ItemStack> result = NonNullList.withSize(input.size(), ItemStack.EMPTY);
+        boolean usedBlank = false;
         for (int slot = 0; slot < input.size(); slot++) {
             ItemStack stack = input.getItem(slot);
-            if (DiscItem.state(stack) == DiscItem.State.RECORDED) {
+            DiscItem.State state = DiscItem.state(stack);
+            if (state == DiscItem.State.RECORDED) {
                 result.set(slot, stack.copyWithCount(1));
-                break;
+            } else if (state == DiscItem.State.BLANK) {
+                if (usedBlank) {
+                    result.set(slot, stack.copyWithCount(1));
+                }
+                usedBlank = true;
             }
         }
         return result;
