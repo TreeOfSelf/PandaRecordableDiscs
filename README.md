@@ -1,5 +1,7 @@
 # Panda Recordable Discs
 
+## Idea by THEBOMB73853 and pierkkty
+
 Record the sounds around you onto a music disc, then play it back in any jukebox. Note block songs, mobs, explosions,
 doors, footsteps, and (with Simple Voice Chat) voices.
 
@@ -40,8 +42,8 @@ The rule: steady sounds every player nearby hears the same way are recorded. Ran
 itself is not (furnace and fire crackles, portal hum, lava pops, blaze crackle, cave and biome sounds), nor music or
 personal sounds like elytra wind.
 
-Limits: a recording keeps at most 100 sounds per tick and about 2 hours of voice across all speakers, and stops after
-`maxRecordingSeconds`. The disc item only holds the recording's id, so a long recording never makes the item bigger.
+Limits: a recording keeps at most 100 sounds per tick and `maxVoiceMegabytes` of voice (64 MB is about 4 hours across all
+speakers), and stops after `maxRecordingSeconds`. The disc item only holds the recording's id, so a long recording never makes the item bigger.
 
 ## Simple Voice Chat (optional)
 
@@ -60,6 +62,7 @@ While a recording runs, other players in range see "X is recording nearby" on th
 |---|---|---|
 | `recordRange` | 16 | Blocks around the recorder that are captured |
 | `maxRecordingSeconds` | 600 | A recording stops by itself after this long |
+| `maxVoiceMegabytes` | 64 | Voice a recording keeps, across all speakers (about 4 hours of speech) |
 | `recordVoice` | true | Record Simple Voice Chat voices |
 | `notifyNearby` | true | Show "X is recording nearby" to other players in range |
 | `maxPlaybackSoundsPerPlayerTick` | 150 | Most disc sounds one player gets per tick from all jukeboxes together, so a wall of jukeboxes can't flood anyone off the server |

@@ -30,8 +30,6 @@ public class Recorder {
     private static final int MAX_SOUNDS = 200_000;
     // Far more than anything normal, but a sound-spam machine can't be copied onto discs
     private static final int MAX_SOUNDS_PER_TICK = 100;
-    // About 2 hours of speech across all speakers
-    private static final long MAX_VOICE_BYTES = 32L << 20;
     // A disc not seen in its recorder's inventory for this long (dropped, put in a chest) ends the recording
     private static final int UNSEEN_TICKS = 10;
 
@@ -349,7 +347,7 @@ public class Recorder {
                 continue;
             }
             int ms = (int) ((now - session.startNanos) / 1_000_000L);
-            if (ms > maxMs || session.voiceBytes >= MAX_VOICE_BYTES) {
+            if (ms > maxMs || session.voiceBytes >= ((long) DiscConfig.config.maxVoiceMegabytes << 20)) {
                 continue;
             }
             Vec3 at = session.player.position();

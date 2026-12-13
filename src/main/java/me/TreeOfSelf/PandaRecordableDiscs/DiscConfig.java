@@ -18,6 +18,7 @@ public class DiscConfig {
     public static class ConfigData {
         public double recordRange = 16;
         public int maxRecordingSeconds = 600;
+        public int maxVoiceMegabytes = 64;
         public boolean recordVoice = true;
         public boolean notifyNearby = true;
         public int maxPlaybackSoundsPerPlayerTick = 150;
