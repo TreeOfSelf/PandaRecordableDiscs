@@ -265,31 +265,41 @@ public class DiscItem extends Item implements PolymerItem {
         return BuiltInRegistries.ITEM.getKey(getPolymerItem(stack, context));
     }
 
+    // Polymer sets the client's glint from this after modifyBasePolymerItemStack
+    @Override
+    public boolean isFoil(ItemStack stack) {
+        return state(stack) == State.RECORDING || super.isFoil(stack);
+    }
+
     @Override
     public void modifyBasePolymerItemStack(ItemStack out, ItemStack stack, PacketContext context, HolderLookup.Provider lookup) {
         // No vanilla song: the client would show its title and could predict playing it
         out.remove(DataComponents.JUKEBOX_PLAYABLE);
-        out.set(DataComponents.ITEM_NAME, getName(stack));
+    }
+
+    /**
+     * Polymer turns the server tooltip (minus the name) into the client's lore, so the disc's lines go in front of it:
+     * lore the disc itself carries (an anvil rename can add "Forged by" lines) stays under them.
+     */
+    @Override
+    public void modifyClientTooltip(List<Component> tooltip, ItemStack stack, @Nullable PacketContext context) {
         State state = state(stack);
-        List<Component> lore = new ArrayList<>();
+        List<Component> lines = new ArrayList<>();
         if (state == State.RECORDED) {
             String author = author(stack);
             if (!author.isEmpty()) {
-                lore.add(Component.literal("Recorded by " + author).withStyle(s -> s.withColor(ChatFormatting.GRAY).withItalic(false)));
+                lines.add(Component.literal("Recorded by " + author).withStyle(ChatFormatting.GRAY));
             }
-            lore.add(Component.literal("Length " + formatLength(lengthTicks(stack))).withStyle(s -> s.withColor(ChatFormatting.GRAY).withItalic(false)));
-            lore.add(Component.literal("Sneak + use to change the design").withStyle(s -> s.withColor(ChatFormatting.DARK_GRAY).withItalic(false)));
+            lines.add(Component.literal("Length " + formatLength(lengthTicks(stack))).withStyle(ChatFormatting.GRAY));
+            lines.add(Component.literal("Sneak + use to change the design").withStyle(ChatFormatting.DARK_GRAY));
         } else if (state == State.RECORDING) {
-            out.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
-            lore.add(Component.literal("Use again to stop recording").withStyle(s -> s.withColor(ChatFormatting.GRAY).withItalic(false)));
+            lines.add(Component.literal("Use again to stop recording").withStyle(ChatFormatting.GRAY));
         } else {
-            lore.add(Component.literal("Use to record the sounds around you").withStyle(s -> s.withColor(ChatFormatting.GRAY).withItalic(false)));
+            lines.add(Component.literal("Use to record the sounds around you").withStyle(ChatFormatting.GRAY));
         }
-        // Keep lore the disc itself carries (an anvil rename can add "Forged by" lines) under the disc's own lines
-        ItemLore own = stack.get(DataComponents.LORE);
-        if (own != null) {
-            lore.addAll(own.lines());
+        tooltip.addAll(0, lines);
+        while (tooltip.size() > ItemLore.MAX_LINES) {
+            tooltip.removeLast();
         }
-        out.set(DataComponents.LORE, new ItemLore(lore.subList(0, Math.min(lore.size(), ItemLore.MAX_LINES))));
     }
 }
