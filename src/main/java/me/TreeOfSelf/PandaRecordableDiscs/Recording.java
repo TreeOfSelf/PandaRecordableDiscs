@@ -51,6 +51,19 @@ public class Recording {
         this.voices = voices;
     }
 
+    // Rough heap cost of one voice frame besides its Opus bytes
+    public static final int FRAME_OVERHEAD = 64;
+
+    public long estimatedBytes() {
+        long bytes = sounds.size() * 120L;
+        for (List<VoiceFrame> voice : voices) {
+            for (VoiceFrame frame : voice) {
+                bytes += FRAME_OVERHEAD + frame.opus().length;
+            }
+        }
+        return bytes;
+    }
+
     public boolean isEmpty() {
         return sounds.isEmpty() && voices.isEmpty();
     }

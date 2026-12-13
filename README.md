@@ -40,7 +40,7 @@ The rule: steady sounds every player nearby hears the same way are recorded. Ran
 itself is not (furnace and fire crackles, portal hum, lava pops, blaze crackle, cave and biome sounds), nor music or
 personal sounds like elytra wind.
 
-Limits: a recording keeps at most 100 sounds per tick and 20 minutes of voice across all speakers, and stops after
+Limits: a recording keeps at most 100 sounds per tick and about 2 hours of voice across all speakers, and stops after
 `maxRecordingSeconds`. The disc item only holds the recording's id, so a long recording never makes the item bigger.
 
 ## Simple Voice Chat (optional)

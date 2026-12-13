@@ -30,8 +30,8 @@ public class Recorder {
     private static final int MAX_SOUNDS = 200_000;
     // Far more than anything normal, but a sound-spam machine can't be copied onto discs
     private static final int MAX_SOUNDS_PER_TICK = 100;
-    // Voice frames per recording (20 ms each): 20 minutes of speech across all speakers, about 6 MB
-    private static final int MAX_VOICE_FRAMES = 60_000;
+    // About 2 hours of speech across all speakers
+    private static final long MAX_VOICE_BYTES = 32L << 20;
     // A disc not seen in its recorder's inventory for this long (dropped, put in a chest) ends the recording
     private static final int UNSEEN_TICKS = 10;
 
@@ -52,6 +52,7 @@ public class Recorder {
         // Speaker UUID to frames, filled from the voice chat thread
         final Map<UUID, List<Recording.VoiceFrame>> voices = new LinkedHashMap<>();
         int voiceFrames;
+        long voiceBytes;
 
         Session(UUID id, ServerPlayer player, int tick) {
             this.id = id;
@@ -348,7 +349,7 @@ public class Recorder {
                 continue;
             }
             int ms = (int) ((now - session.startNanos) / 1_000_000L);
-            if (ms > maxMs || session.voiceFrames >= MAX_VOICE_FRAMES) {
+            if (ms > maxMs || session.voiceBytes >= MAX_VOICE_BYTES) {
                 continue;
             }
             Vec3 at = session.player.position();
@@ -357,6 +358,7 @@ public class Recorder {
             synchronized (session) {
                 session.voices.computeIfAbsent(speaker.getUUID(), k -> new ArrayList<>()).add(frame);
                 session.voiceFrames++;
+                session.voiceBytes += Recording.FRAME_OVERHEAD + opus.length;
             }
         }
     }
