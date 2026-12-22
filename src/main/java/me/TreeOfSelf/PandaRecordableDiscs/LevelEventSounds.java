@@ -1,6 +1,7 @@
 package me.TreeOfSelf.PandaRecordableDiscs;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvent;
@@ -8,7 +9,7 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.BrushableBlock;
-import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.block.sounds.BlockSoundSet;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 
@@ -69,8 +70,8 @@ public class LevelEventSounds {
             case 2001 -> {
                 BlockState state = Block.stateById(data);
                 if (!state.isAir()) {
-                    SoundType sound = state.getSoundType();
-                    play(level, pos, sound.getBreakSound(), (sound.getVolume() + 1) / 2, sound.getPitch() * 0.8F);
+                    BlockSoundSet sound = state.getSounds(level);
+                    sound.breakSound().ifPresent(broken -> play(level, pos, broken, (sound.volume() + 1) / 2, sound.pitch() * 0.8F));
                 }
             }
             case 2006 -> {
@@ -104,7 +105,7 @@ public class LevelEventSounds {
             case 3014 -> play(level, pos, SoundEvents.TRIAL_SPAWNER_EJECT_ITEM, 1, around(r, 1, 0.2F));
             case 3015 -> play(level, pos, SoundEvents.VAULT_ACTIVATE, 1, around(r, 1, 0.2F));
             case 3016 -> play(level, pos, SoundEvents.VAULT_DEACTIVATE, 1, around(r, 1, 0.2F));
-            case 3018 -> play(level, pos, SoundEvents.COBWEB_PLACE, 1, around(r, 1, 0.2F));
+            case 3018 -> play(level, pos, SoundEvents.COBWEB.placeSound().orElseThrow(), 1, around(r, 1, 0.2F));
             case 3020 -> play(level, pos, SoundEvents.TRIAL_SPAWNER_OMINOUS_ACTIVATE, data == 0 ? 0.3F : 1, around(r, 1, 0.2F));
             case 3021 -> play(level, pos, SoundEvents.TRIAL_SPAWNER_SPAWN_ITEM, 1, around(r, 1, 0.2F));
             default -> {
@@ -129,6 +130,10 @@ public class LevelEventSounds {
 
     private static float upTo(RandomSource random) {
         return random.nextFloat() * 0.1F + 0.9F;
+    }
+
+    private static void play(ServerLevel level, BlockPos pos, Holder<SoundEvent> sound, float volume, float pitch) {
+        play(level, pos, sound.value(), volume, pitch);
     }
 
     private static void play(ServerLevel level, BlockPos pos, SoundEvent sound, float volume, float pitch) {

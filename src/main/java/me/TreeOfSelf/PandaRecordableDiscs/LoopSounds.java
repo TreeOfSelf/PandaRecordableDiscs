@@ -101,18 +101,18 @@ public class LoopSounds {
             if (speed >= 0.01F) {
                 sound = bee.isAngry() ? SoundEvents.BEE_LOOP_AGGRESSIVE : SoundEvents.BEE_LOOP;
                 seconds = bee.isAngry() ? BEE_ANGRY_SECONDS : BEE_SECONDS;
-                pitch = Mth.lerp(Mth.clamp(speed, min, max), min, max);
-                volume = Mth.lerp(Mth.clamp(speed, 0.0F, 0.5F), 0.0F, 1.2F);
+                pitch = Mth.lerp(Math.clamp(speed, min, max), min, max);
+                volume = Mth.lerp(Math.clamp(speed, 0.0F, 0.5F), 0.0F, 1.2F);
             }
         } else if (entity instanceof AbstractMinecart minecart) {
             float speed = (float) minecart.getDeltaMovement().horizontalDistance();
             boolean offRail = !minecart.isOnRails() && minecart.getBehavior() instanceof NewMinecartBehavior;
             if (speed >= 0.01F && level.tickRateManager().runsNormally() && !offRail) {
-                state.ramp = Mth.clamp(state.ramp + 0.0025F, 0.0F, 1.0F);
+                state.ramp = Math.clamp(state.ramp + 0.0025F, 0.0F, 1.0F);
                 sound = SoundEvents.MINECART_RIDING;
                 seconds = MINECART_SECONDS;
                 pitch = state.ramp;
-                volume = Mth.lerp(Mth.clamp(speed, 0.0F, 0.5F), 0.0F, 0.7F);
+                volume = Mth.lerp(Math.clamp(speed, 0.0F, 0.5F), 0.0F, 0.7F);
             } else {
                 state.ramp = 0;
             }
@@ -148,7 +148,7 @@ public class LoopSounds {
         if (sound != state.playing || tick >= state.endTick || volumeChanged || restartAll) {
             stop(state, tick);
             // The client clamps pitch to 0.5-2, and a lower pitch plays the file slower
-            int length = Math.max(1, (int) Math.floor(seconds * 20 / Mth.clamp(pitch, 0.5F, 2.0F)));
+            int length = Math.max(1, (int) Math.floor(seconds * 20 / Math.clamp(pitch, 0.5F, 2.0F)));
             state.playing = sound;
             state.playingVolume = volume;
             state.startTick = tick;
