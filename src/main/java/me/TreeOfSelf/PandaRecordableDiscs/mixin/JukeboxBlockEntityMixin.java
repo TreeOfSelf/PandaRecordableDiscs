@@ -17,11 +17,12 @@ public class JukeboxBlockEntityMixin {
         Playback.onJukeboxItem((JukeboxBlockEntity) (Object) this);
     }
 
-    // Hoppers and droppers only insert items with a vanilla song: let recorded discs in too
-    @Inject(method = "canPlaceItem", at = @At("HEAD"), cancellable = true)
-    private void pandaRecordableDiscs$canPlace(int slot, ItemStack itemStack, CallbackInfoReturnable<Boolean> cir) {
-        if (DiscItem.state(itemStack) == DiscItem.State.RECORDED) {
-            cir.setReturnValue(((JukeboxBlockEntity) (Object) this).getItem(slot).isEmpty());
+    // What hoppers, droppers and playlists (a chest on top) accept
+    @Inject(method = "isMusicDisc", at = @At("HEAD"), cancellable = true)
+    private static void pandaRecordableDiscs$isMusicDisc(ItemStack item, CallbackInfoReturnable<Boolean> cir) {
+        if (DiscItem.is(item)) {
+            DiscItem.settle(item);
+            cir.setReturnValue(DiscItem.state(item) == DiscItem.State.RECORDED);
         }
     }
 }

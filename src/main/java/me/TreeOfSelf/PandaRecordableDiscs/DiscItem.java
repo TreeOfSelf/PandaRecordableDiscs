@@ -4,6 +4,7 @@ import eu.pb4.polymer.core.api.item.PolymerItem;
 import net.fabricmc.fabric.api.networking.v1.context.PacketContext;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -12,6 +13,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvent;
 import net.minecraft.stats.Stats;
 import net.minecraft.util.Prediction;
 import net.minecraft.world.InteractionHand;
@@ -22,6 +24,8 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.JukeboxPlayable;
+import net.minecraft.world.item.JukeboxSong;
 import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.item.component.ItemLore;
 import net.minecraft.world.item.context.UseOnContext;
@@ -86,6 +90,13 @@ public class DiscItem extends Item implements PolymerItem {
         Identifier id = Identifier.tryParse(data(stack).getStringOr("skin", ""));
         Item item = id == null ? null : BuiltInRegistries.ITEM.getOptional(id).orElse(null);
         return item == null || item == Items.AIR ? Items.MUSIC_DISC_STAL : item;
+    }
+
+    // What the jukebox itself plays: silent, as long as the recording, with the comparator output of the disc it looks like
+    public static JukeboxSong song(ItemStack stack) {
+        JukeboxPlayable look = skin(stack).components().get(DataComponents.JUKEBOX_PLAYABLE);
+        int comparator = look == null ? 15 : look.song().value().comparatorOutput();
+        return new JukeboxSong(Holder.direct(SoundEvent.createVariableRangeEvent(Identifier.withDefaultNamespace("intentionally_empty"))), stack.getHoverName(), lengthTicks(stack) / 20.0F, comparator);
     }
 
     public static boolean hasSkin(ItemStack stack) {

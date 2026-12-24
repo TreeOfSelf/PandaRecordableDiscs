@@ -15,6 +15,9 @@ Fully server-side: players join with a vanilla client. Built on Polymer, works f
    pick which vanilla disc it looks like.
 4. Put it in a jukebox to play it back, in the Jukebox/Note Blocks volume slider.
 
+Recorded discs work with hoppers, droppers, redstone, comparators and jukebox playlists like any music disc. The comparator
+output is the one of the disc it looks like.
+
 The disc works like a microphone where you stand: every sound is recorded as loud as you would hear it from there, so
 something far away is quiet on the disc. Playback comes out of the jukebox and carries 64 blocks, like any music disc.
 
